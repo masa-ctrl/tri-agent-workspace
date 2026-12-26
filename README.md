@@ -1,0 +1,325 @@
+# tri-agent-workspace
+
+[![CI](https://github.com/masa-ctrl/tri-agent-workspace/actions/workflows/ci.yml/badge.svg)](https://github.com/masa-ctrl/tri-agent-workspace/actions/workflows/ci.yml)
+
+[English](#english) | [日本語](#日本語)
+
+## English
+
+**A reject-first development workspace for Claude Code, Codex and Gemini/Antigravity: three separate seats, one Failure Matrix.**
+
+Clone it or press `Use this template`, run one command, and every project you create starts with the same rules, skills and review process for all three agents.
+
+### Why this exists
+
+AI agents can pass every test and still be wrong. In [`cuda2metal`](https://github.com/masa-ctrl/cuda2metal), the project this workflow comes from, all tests passed while changing the order of kernel arguments silently produced wrong results. All three agents had tried the same standard example, so they shared the same blind spot.
+
+This workspace is built around that lesson:
+
+- **Silent corruption is the worst failure.** Undefined or unsupported input stops with a clear error instead of a guess.
+- **Whoever builds it does not approve it.** Design review, implementation and verification belong to different agents.
+- **Boundaries come before code.** A Failure Matrix fixes what must pass, what must fail and what is a known limitation.
+
+### How it works
+
+| Seat | Default agent | Responsibility |
+|---|---|---|
+| Tech Lead | Antigravity (Gemini) | Reviews designs, approves the Failure Matrix, inspects results |
+| Implementer | Claude Code | Proposes a design, then implements it against approved tests |
+| QA / Spec Controller | Codex | Defines the Failure Matrix, writes tests, reviews independently |
+
+You are the PM. You decide requirements, major known limitations, shared rules and final acceptance.
+
+Work is sorted into three levels, so small fixes stay cheap:
+
+| Level | When | Process |
+|---|---|---|
+| Light | No change to behavior, contracts or pass criteria | One agent fixes it and reports the diff |
+| Standard | Local and reversible | Agree on the approach, then test |
+| Critical | New features, public contracts, or a risk of silently wrong results | All three seats, a Failure Matrix and an independent review |
+
+Critical work runs in two stages: a read-only proposal, then execution after approval. The `orchestrate-agents` skill contains the actual commands.
+
+### Requirements
+
+- Python 3.9 or later, with no external packages
+- Git
+- macOS, Linux or Windows
+- The agent CLIs you plan to use. The management CLI works without them.
+
+### Quick start
+
+1. Press `Use this template` on GitHub and clone your new repository, or clone this one directly:
+
+   ```bash
+   git clone https://github.com/masa-ctrl/tri-agent-workspace.git
+   cd tri-agent-workspace
+   ```
+
+2. Prepare the workspace, check it, and create a project. On Windows, use `py -3` instead of `python3`.
+
+   ```bash
+   python3 .devconfig/devctl.py bootstrap
+   python3 .devconfig/devctl.py doctor
+   python3 .devconfig/devctl.py new-project my-oss/demo-app
+   python3 .devconfig/devctl.py doctor my-oss/demo-app
+   ```
+
+3. Open `my-oss/demo-app` with your agents. Adjust `AGENTS.md` and `docs/STATUS.md` to your project first.
+
+Each project gets its own Git repository and first commit. Set your commit email before creating one, as described in [Before you push](#before-you-push-protect-your-email).
+
+### What is in the repository
+
+```text
+.devconfig/          rules, templates, management CLI, schema and contract tests
+shared/skills/       six skills used by all three agents
+shared/knowledge/    lessons learned, useful as background reading
+.github/             CI and issue templates
+```
+
+`bootstrap` also creates `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agents/`, `.claude/`, `my-oss/`, `external/`, `experiments/` and `shared-tools/` at the root. These are not tracked.
+
+The root `.gitignore` is an allowlist: **anything new at the root is ignored until you allow it.** To track `shared-tools/`, for example, add this line:
+
+```gitignore
+!/shared-tools/
+```
+
+See [.devconfig/README.md](.devconfig/README.md) for all commands and [shared/knowledge/INDEX.md](shared/knowledge/INDEX.md) for the lessons learned.
+
+### Using it in English
+
+The rules, templates and CLI messages are written in Japanese. Current agents can follow them as they are, so in most cases you only need to change the output language.
+
+**Step 1: switch the output language.** Edit these lines, then run the contract tests.
+
+| File | Replace | With |
+|---|---|---|
+| `.devconfig/templates/AGENTS.md.template` | `- 応答、説明、報告書は日本語で書く。` | `- Write responses, explanations and reports in English.` |
+| `.devconfig/templates/AGENTS.md.template` | `- コードコメントは、技術用語を英語、説明を日本語で書く。` | `- Write code comments in English.` |
+| `shared/skills/record-learning/SKILL.md` | `- Write entries in Japanese` | `- Write entries in English` |
+| `shared/skills/phase-retrospective/SKILL.md` | `- **振り返りは日本語で**: 全エージェント共通` | `- **Write retrospectives in English**: applies to all agents` |
+
+New projects pick up the template change. Existing projects do not, so edit their `AGENTS.md` directly. If your skills are placed as copies, run `bootstrap` and `sync-skills` again.
+
+**Step 2 (optional): translate the rules themselves.** The contract tests look for Japanese phrases in the rules. A full translation therefore also means updating `test_pipeline_contract_v21.py`. Treat that as a critical change.
+
+### Before you push: protect your email
+
+Commits publish your name and email address permanently. GitHub offers a private `users.noreply.github.com` address under **Settings → Emails**.
+
+Set it for this repository before your first commit:
+
+```bash
+git config user.email "<ID>+<USERNAME>@users.noreply.github.com"
+```
+
+Projects created by `new-project` are separate repositories and use your global Git settings. To protect them too, run the same command with `--global`.
+
+If your latest commit already has the wrong address **and you have not pushed it**, this one line replaces it:
+
+```bash
+git config user.email "<ID>+<USERNAME>@users.noreply.github.com" && git commit --amend --reset-author --no-edit
+```
+
+Check the result, and also turn on **Block command line pushes that expose my email** in the same GitHub settings:
+
+```bash
+git log --all --format='%an <%ae> | %cn <%ce>'
+```
+
+### Case study: `cuda2metal` Phase 5
+
+[`cuda2metal`](https://github.com/masa-ctrl/cuda2metal) converts CUDA code so that it runs on Apple Silicon through Metal. It is published as a separate repository.
+
+Before Phase 5, its test suite was green. A review that deliberately tried non-standard input then found:
+
+- swapping the argument order bound buffers to the wrong slots
+- `float` scalars were silently truncated to integers
+- negative `int` values were cast to unsigned, and an existing test had recorded that as correct
+- a failed dispatch returned without reporting anything
+
+Phase 5 fixed these through the critical process in two steps, with a Failure Matrix of 102 case IDs across both. Independent reviews kept finding new counterexamples after the tests had passed, including unusual whitespace and output path handling. Each one the Tech Lead accepted as a defect was added to the matrix and the regression tests before it was closed.
+
+The project recorded 2,803 passing host tests, plus runtime tests on a real device. That is evidence for the cases tried, not proof that no defects remain. Clang AST parsing, `__shared__` memory and 2D/3D indexing are still unsupported and are rejected.
+
+### Tests
+
+```bash
+python3 -B -m unittest discover -s .devconfig/tests -v
+```
+
+The 84 contract tests run in isolated temporary directories without modifying this repository. CI runs them on Ubuntu, macOS and Windows.
+
+### Limitations
+
+- CLI messages and rules are in Japanese. For automation, use exit codes and `doctor --json`.
+- Agent CLI options change over time. Check `--help` before relying on the commands in the skills.
+- The rules guide agents but do not sandbox them. Always inspect the diff.
+
+### Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
+Released under the [MIT License](LICENSE).
+
+---
+
+## 日本語
+
+**Claude Code、Codex、Gemini/Antigravity のための、Reject-First な開発ワークスペース。3つの席を分け、1つの Failure Matrix を共有する。**
+
+clone するか `Use this template` を押し、コマンドを1つ実行すれば準備が整う。作成するどのプロジェクトも、3体のエージェントに共通のルール、スキル、レビュー手順を備えて始まる。
+
+### なぜ作ったか
+
+AI エージェントは、全テストに合格しても間違っていることがある。この手法の出発点である [`cuda2metal`](https://github.com/masa-ctrl/cuda2metal) では、全テストが通っていたのに、カーネル引数の順序を変えるだけで誤った結果を黙って返していた。3体とも同じ標準例しか試さず、同じ死角を共有していたことが原因である。
+
+このワークスペースは、その教訓をもとに設計している。
+
+- **黙って誤ることを最悪の失敗とする。** 未定義や未対応の入力は、推測せず明示的なエラーで止める。
+- **作った本人は合格を出さない。** 設計審査、実装、検証を別のエージェントが担当する。
+- **コードより先に境界を決める。** 通すもの、拒否するもの、既知の制限を Failure Matrix で固定する。
+
+### 仕組み
+
+| 席 | 既定の担当 | 責務 |
+|---|---|---|
+| Tech Lead | Antigravity（Gemini） | 設計の審査、Failure Matrix の承認、成果物の検査 |
+| Implementer | Claude Code | 設計を提案し、承認済みのテストに沿って実装する |
+| QA / Spec Controller | Codex | Failure Matrix の定義、テストの作成、独立レビュー |
+
+PM はあなた自身である。要件、重大な既知制限、共通ルール、最終受入れを決める。
+
+小さな修正が重くならないよう、作業を3段階に分ける。
+
+| 段階 | 条件 | 進め方 |
+|---|---|---|
+| 軽微 | 挙動、契約、合否の基準を変えない | 1体で修正し、差分を報告する |
+| 通常 | 影響が局所的で、元に戻せる | 方針を確認し、テストする |
+| 重要 | 新機能、公開契約の変更、誤った結果を黙って返す恐れ | 3席を分離し、Failure Matrix と独立レビューを行う |
+
+重要の作業は、読み取り専用の提案と、承認後の実行の2段階で進める。具体的なコマンドは `orchestrate-agents` スキルにある。
+
+### 必要環境
+
+- Python 3.9 以上（外部パッケージは不要）
+- Git
+- macOS、Linux、Windows のいずれか
+- 使用するエージェントの CLI（管理 CLI だけなら不要）
+
+### クイックスタート
+
+1. GitHub で `Use this template` を押して自分のリポジトリを作り、clone する。このリポジトリを直接 clone してもよい。
+
+   ```bash
+   git clone https://github.com/masa-ctrl/tri-agent-workspace.git
+   cd tri-agent-workspace
+   ```
+
+2. ワークスペースを整備して検査し、プロジェクトを作る。Windows では `python3` を `py -3` に読み替える。
+
+   ```bash
+   python3 .devconfig/devctl.py bootstrap
+   python3 .devconfig/devctl.py doctor
+   python3 .devconfig/devctl.py new-project my-oss/demo-app
+   python3 .devconfig/devctl.py doctor my-oss/demo-app
+   ```
+
+3. `my-oss/demo-app` をエージェントで開く。最初に `AGENTS.md` と `docs/STATUS.md` をプロジェクトに合わせて調整する。
+
+各プロジェクトは独立した Git リポジトリになり、初回コミットまで自動で作られる。作成前に、[push する前に](#push-する前にメールアドレスを保護する)の手順でコミット用のメールアドレスを設定しておく。
+
+### リポジトリの構成
+
+```text
+.devconfig/          ルール、テンプレート、管理 CLI、スキーマ、契約テスト
+shared/skills/       3体が共通で使う6つのスキル
+shared/knowledge/    開発で得た知見（参考資料）
+.github/             CI と Issue テンプレート
+```
+
+`bootstrap` は、ルートに `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.agents/`、`.claude/`、`my-oss/`、`external/`、`experiments/`、`shared-tools/` も作る。これらは Git で追跡しない。
+
+ルートの `.gitignore` は許可リスト方式である。**ルートに新しく置いたものは、許可するまで無視される。** たとえば `shared-tools/` を追跡するには、次の行を追加する。
+
+```gitignore
+!/shared-tools/
+```
+
+全コマンドの説明は [.devconfig/README.md](.devconfig/README.md)、知見の一覧は [shared/knowledge/INDEX.md](shared/knowledge/INDEX.md) にある。
+
+### 英語で運用する
+
+ルール、テンプレート、CLI のメッセージは日本語で書かれている。現在のエージェントはそのまま読めるので、多くの場合は出力言語を変えるだけでよい。
+
+**手順1: 出力言語を切り替える。** 次の行を書き換え、契約テストを実行する。
+
+| ファイル | 変更前 | 変更後 |
+|---|---|---|
+| `.devconfig/templates/AGENTS.md.template` | `- 応答、説明、報告書は日本語で書く。` | `- Write responses, explanations and reports in English.` |
+| `.devconfig/templates/AGENTS.md.template` | `- コードコメントは、技術用語を英語、説明を日本語で書く。` | `- Write code comments in English.` |
+| `shared/skills/record-learning/SKILL.md` | `- Write entries in Japanese` | `- Write entries in English` |
+| `shared/skills/phase-retrospective/SKILL.md` | `- **振り返りは日本語で**: 全エージェント共通` | `- **Write retrospectives in English**: applies to all agents` |
+
+テンプレートの変更は、新しく作るプロジェクトから反映される。既存のプロジェクトでは、その `AGENTS.md` を直接編集する。スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
+
+**手順2（任意）: ルール自体を翻訳する。** 契約テストは、ルールに含まれる日本語の語句を照合している。全訳する場合は、`test_pipeline_contract_v21.py` も更新する必要がある。重要の作業として扱うこと。
+
+### push する前に：メールアドレスを保護する
+
+コミットに含まれる名前とメールアドレスは、公開すると取り消せない。GitHub の **Settings → Emails** で、非公開用の `users.noreply.github.com` アドレスを確認できる。
+
+最初のコミットの前に、このリポジトリに設定する。
+
+```bash
+git config user.email "<ID>+<USERNAME>@users.noreply.github.com"
+```
+
+`new-project` で作ったプロジェクトは別のリポジトリなので、グローバルの Git 設定が使われる。そちらも保護するには、同じコマンドに `--global` を付けて実行する。
+
+直前のコミットに誤ったアドレスが入っていて、**まだ push していない**場合は、次の1行で差し替えられる。
+
+```bash
+git config user.email "<ID>+<USERNAME>@users.noreply.github.com" && git commit --amend --reset-author --no-edit
+```
+
+結果を確認し、同じ設定画面の **Block command line pushes that expose my email** も有効にしておく。
+
+```bash
+git log --all --format='%an <%ae> | %cn <%ce>'
+```
+
+### 実戦ケーススタディ: `cuda2metal` Phase 5
+
+[`cuda2metal`](https://github.com/masa-ctrl/cuda2metal) は、CUDA のコードを変換し、Apple Silicon の Metal で動かすプロジェクトである。別のリポジトリとして公開している。
+
+Phase 5 の前、テストは全件通っていた。そこで標準例と異なる入力を意図的に試したところ、次の欠陥が見つかった。
+
+- 引数の順序を変えると、バッファが誤った番号に割り当てられる
+- `float` のスカラーが、黙って整数に切り捨てられる
+- 負の `int` が符号なしに変換される。しかも既存のテストが、それを正しい結果として固定していた
+- 起動に失敗しても、何も報告せずに戻る
+
+Phase 5 では、これらを重要の手順に沿って2回に分けて修正した。Failure Matrix のケース ID は、両方を合わせて102件になった。テストが通った後も、独立レビューは特殊な空白文字や出力パスの扱いなど、新しい反例を見つけた。Tech Lead が欠陥と認めたものは、すべて Matrix と回帰テストに追加してから閉じた。
+
+プロジェクトの記録では、Host テスト 2,803件と、実機での Runtime テストがすべて通っている。これは試したケースについての証拠であり、欠陥がないことの証明ではない。Clang AST による解析、`__shared__` メモリ、2次元・3次元のインデックスは未対応で、明示的に拒否する。
+
+### テスト
+
+```bash
+python3 -B -m unittest discover -s .devconfig/tests -v
+```
+
+84件の契約テストは隔離された一時ディレクトリで実行され、このリポジトリ自体を変更しない。CI では Ubuntu、macOS、Windows で実行する。
+
+### 制限事項
+
+- CLI のメッセージとルールは日本語である。自動化には終了コードと `doctor --json` を使う。
+- エージェントの CLI オプションは変わることがある。スキルにあるコマンドは、`--help` で確認してから使う。
+- ルールはエージェントへの指示であり、動作を強制的に制限するものではない。必ず差分を確認する。
+
+### 開発への参加とライセンス
+
+[CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md)、[CHANGELOG.md](CHANGELOG.md) を参照。
+[MIT License](LICENSE) で公開している。

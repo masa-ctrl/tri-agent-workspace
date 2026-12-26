@@ -1,0 +1,79 @@
+# =============================================================================
+# .gitignore - 汎用テンプレート
+# =============================================================================
+
+# --- ローカル専用の作業領域 ---
+.local/
+
+# --- 共有スキル（devctl.py sync-skills で配置） ---
+# 末尾に / を付けると symlink に一致しないため、付けないこと。
+.agents/skills
+.claude/skills
+.codex/skills
+
+# --- エージェントの個人設定 ---
+.claude/settings.local.json
+CLAUDE.local.md
+
+# --- ビルド成果物 ---
+build/
+dist/
+# Linux / macOS
+*.o
+*.a
+*.so
+*.dylib
+*.dSYM/
+# Windows
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.ilk
+*.exp
+
+# --- CMake ---
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# --- Node.js ---
+node_modules/
+
+# --- テスト出力 ---
+test-results/
+coverage/
+
+# --- IDE / エディタ ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- OS 固有 ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- 環境変数・シークレット ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- 一時ファイル ---
+*.tmp
+*.bak
+*.log

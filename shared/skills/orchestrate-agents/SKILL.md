@@ -1,0 +1,244 @@
+---
+name: orchestrate-agents
+description: >
+  Tech Lead runbook for calling Claude Code (claude -p) and Codex (codex exec) in two stages,
+  a read-only proposal followed by an approved execution, and then inspecting the results.
+  Triggered when the Tech Lead is asked "Claude Codeに実装させて", "Codexにテストを書かせて",
+  "エージェントに依頼して", "orchestrate agents".
+---
+
+# Orchestrate Agents Skill（2段階 CLI オーケストレーション）
+
+Tech Lead が Claude Code と Codex を非対話で呼び出し、成果物を検査するための手順である。
+呼び出された側のエージェントは、このスキルを使ってさらに別のエージェントを起動しない。
+
+## 適用する段階
+
+`AGENTS.md` の「作業の3段階」で、着手前に段階を決める。
+
+- **重要**: このスキルの全手順を行う。引き継ぎ JSON が必須なのは重要だけとし、`.local/handoff/<TASK_ID>-result.json` に保存する。
+- **通常**: 方針の確認、実装、テストを行う。報告は簡潔な文章でよい。
+- **軽微**: 1体で修正し、差分を報告する。
+
+どの段階でも、未決事項は `open_questions` として報告させ、閉じるまで完了にしない。
+重要の作業では、Tech Lead は実装を兼ねず、差し戻し後も自分で修正しない。
+
+## 全体の流れ
+
+1. タスクファイルを書く
+2. **Stage 1**: 読み取り専用で提案させる
+3. 提案を審査し、承認ファイルを書く
+4. 検査の基準点を記録する
+5. **Stage 2**: 書き込みを許可して実行させる
+6. 成果物を検査し、合格または差し戻しを決める
+
+設計と実行を1回にまとめると、承認待ちの文章を出して終了するか、未承認のまま実装が進む。必ず分ける。
+
+標準的な順序は、QA の Matrix 提案、Tech Lead による反例の追加と承認、QA のテスト作成、Implementer の設計提案、承認、Implementer の実装、Tech Lead の検査、QA の独立レビューである。
+
+## 準備
+
+例は POSIX シェル用で、プロジェクトのルートから実行する。`<WORKSPACE_ROOT>` は、`.devconfig/` を含む上位ディレクトリの実際のパスに置き換える。
+
+```bash
+SCHEMA="<WORKSPACE_ROOT>/.devconfig/schemas/handoff.schema.json"
+mkdir -p .local/tasks .local/handoff
+```
+
+CLI のオプションは更新されることがある。初回と更新後は `claude --help` と `codex exec --help` で確認する。
+
+### タスクファイル
+
+`.local/tasks/<TASK_ID>-<slug>.md` に次を書く。1ファイルには、1つの目的だけを含める。
+
+- Task ID と、割り当てるロール（例: `implementer`、`qa-spec-controller`）
+- 必ず読む仕様書、Failure Matrix、テストのパス
+- 変更してよい範囲と、変更してはいけない範囲
+- 完了条件と、実行するテストコマンド
+- 今回の Stage と、期待する出力
+
+Codex に QA を任せる場合は、`qa-spec-controller` スキルを使うことも明記する。設定ファイルを置くだけでは、ロールは切り替わらない。
+
+## Stage 1: 読み取り専用の提案
+
+### Claude Code（設計提案）
+
+```bash
+claude -p \
+  --permission-mode dontAsk \
+  --tools "Read,Glob,Grep,Bash" \
+  --allowedTools "Read" "Glob" "Grep" "Bash(git status *)" "Bash(git diff *)" "Bash(git log *)" \
+  --strict-mcp-config \
+  --output-format json \
+  < .local/tasks/IMPL-001-design.md \
+  > .local/handoff/IMPL-001-design.json
+```
+
+出力 JSON の `result` が提案、`session_id` が Stage 2 で使うセッション ID である。
+
+### Codex（Failure Matrix の提案）
+
+```bash
+codex -a never exec \
+  -C "$PWD" \
+  --sandbox read-only \
+  --ephemeral \
+  -o .local/handoff/QA-001-matrix.md \
+  - < .local/tasks/QA-001-matrix.md
+```
+
+`--ephemeral` はセッションを残さない。提案、テスト作成、レビューを独立させ、前の思い込みを引き継がせないために使う。
+
+## 承認
+
+提案を審査し、`.local/tasks/<TASK_ID>-approved.md` に次を書く。
+
+- 承認、または条件付き承認
+- 未決事項への回答（1つも残さない）
+- Failure Matrix の場合は、Tech Lead が独立に考えて追加した反例と、承認版の保存先（`docs/specifications/`）
+- 変更を許可するファイル
+- Stage 2 の指示と完了条件
+
+PM の専決事項（要件の変更、製品仕様の採否、重大な既知制限の受容、共通ルールの改定など）が含まれる場合は、PM の承認を得るまで進めない。
+提案に問題があれば、指摘を書いて Stage 1 をやり直す。
+
+## 検査の基準点を記録する
+
+`git diff` には、未追跡ファイルの変更が表示されない。承認済みのテストと Failure Matrix は、Stage 2 の前にコミットしておく。
+コミットできない場合は、ハッシュを記録する。
+
+```bash
+git status --short
+git hash-object tests/test_example.py
+```
+
+既存の未コミット変更があれば控えておき、エージェントによる変更と区別する。
+
+## Stage 2: 承認後の実行
+
+### Claude Code（実装）
+
+Stage 1 と同じディレクトリから、同じセッションを再開する。
+
+```bash
+SESSION_ID="<Stage 1 の session_id>"
+
+claude -p \
+  --resume "$SESSION_ID" \
+  --permission-mode acceptEdits \
+  --permission-prompts none \
+  --allowedTools "Bash(python3 -m unittest *)" "Bash(git status *)" "Bash(git diff *)" \
+  --disallowedTools "Edit(tests/**)" "Edit(docs/specifications/**)" "Bash(git commit *)" "Bash(git push *)" \
+  --strict-mcp-config \
+  --max-budget-usd 5 \
+  --output-format json \
+  --json-schema "$(cat "$SCHEMA")" \
+  < .local/tasks/IMPL-001-approved.md \
+  > .local/handoff/IMPL-001-raw.json
+```
+
+許可するテストコマンドと予算の上限は、プロジェクトに合わせて変える。
+
+`claude` の出力は、実行情報を含む外側の JSON である。引き継ぎ報告は `structured_output` だけなので、抽出して `.local/handoff/<TASK_ID>-result.json` に保存する。
+
+```bash
+python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    raw = json.load(f)
+report = raw.get("structured_output")
+if raw.get("is_error") or not isinstance(report, dict):
+    sys.exit("structured_output がありません: " + sys.argv[1])
+with open(sys.argv[2], "x", encoding="utf-8") as f:
+    json.dump(report, f, ensure_ascii=False, indent=2)
+' .local/handoff/IMPL-001-raw.json .local/handoff/IMPL-001-result.json
+```
+
+抽出に失敗したら、引き継ぎがないものとして扱う。`IMPL-001-raw.json` を最終成果物にしない。
+既存の報告は上書きしない。再作業では、枝番の付いた ID を使う。
+
+### Codex（テスト作成）
+
+新しいセッションになるため、承認済みの Matrix のパスをタスクファイルに書いて渡す。
+
+```bash
+codex -a never exec \
+  -C "$PWD" \
+  --sandbox workspace-write \
+  --ephemeral \
+  --output-schema "$SCHEMA" \
+  -o .local/handoff/QA-002-result.json \
+  - < .local/tasks/QA-002-approved.md
+```
+
+`workspace-write` は `src/` への書き込みも許可する。変更範囲は、次の検査で確かめる。
+`-o` には最後の応答だけが保存されるため、Codex では抽出の手順はいらない。
+
+## 安全のための原則
+
+| 設定 | 理由 |
+|---|---|
+| `--strict-mcp-config` | 利用者の環境にある無関係な MCP サーバー（メールなど）を読み込ませない |
+| `--disallowedTools` | 承認済みのテストと Matrix の編集、コミット、push を防ぐ |
+| `--permission-prompts none` | 許可していない操作を自動で拒否し、応答待ちで止まらないようにする |
+| `--max-budget-usd` | 想定外の長時間実行による費用を抑える |
+
+- `--dangerously-skip-permissions` など、権限の確認をすべて省く設定は使わない。
+- `Edit(...)` の禁止は、シェルコマンド経由の書き込みまでは防げない。差分の検査を省略しない。
+- 認証情報をタスクファイルに書かない。
+
+## 成果物の検査
+
+終了コードと引き継ぎ報告は、自己申告として扱う。必ず次を自分で確かめる。
+
+```bash
+git status --short
+git diff --stat
+git diff -- tests/
+git diff --cached -- tests/
+git hash-object tests/test_example.py
+```
+
+`git diff -- tests/` だけでは、ステージ済みの変更が表示されない。必ず `git diff --cached -- tests/` も実行する。
+
+1. 変更が承認した範囲に収まっている（未追跡ファイルも確認する）
+2. Implementer の作業後、`tests/` と承認版の Matrix に差分がなく、記録したハッシュも一致する
+3. QA の作業後、`tests/` と、承認版の Matrix を置く `docs/specifications/` 以外に差分がない
+4. テストを自分で再実行し、報告の件数と一致する
+5. `SKIP`、未実行、`ACCEPTED` が `PASS` に含まれていない
+6. `changed_files` が実際の差分と一致する
+7. 実際の差分で段階を再判定し、必要な手順が抜けていない
+8. `open_questions` がすべて閉じている
+
+## 独立レビューの依頼
+
+検査を通ったら、新しいセッションの QA に独立レビューを依頼する。
+
+依頼文は次の定型とし、要件、Failure Matrix、差分の場所だけを書く。実装者の主張や、代理の予断（「問題ないはず」「ここが怪しい」など）は渡さない。
+
+```text
+Task ID: <TASK_ID>
+ロール: qa-spec-controller（スキルの「C. 独立レビュー」に従う）
+要件: <パス>
+Failure Matrix: <パス>
+差分: <基準コミットと対象パス>
+```
+
+Stage 1 の Codex のコマンドに `--output-schema "$SCHEMA"` を加え、`-o` を `.local/handoff/<TASK_ID>-result.json` に変えて実行する。
+このファイルを判定の原文とし、要約や書き換えをせずに保存する。読み取り専用で実行できなかった検証は、未検証として扱う。
+
+## 合格と完了報告
+
+独立レビューで重大な欠陥がなければ、`docs/STATUS.md` を更新する。コミットは、検査とレビューが終わってから行う。
+重大な欠陥が見つかったら、Failure Matrix と回帰テストに追加し、修正を確認するまで閉じない。
+
+PM への完了報告には、未検証の項目、Tech Lead が退けた重大な指摘と理由、QA の判定原文のパスを必ず書く。
+
+## 差し戻しと中断
+
+- `FM-xxx`、再現手順、期待、実際を書いた差し戻しファイルを作る。Claude Code には同じセッションで、Codex には新しいセッションで渡す。
+- 再作業には `IMPL-001-R2` のような枝番の ID を使い、前の報告を残す。
+- 承認済みテストが変更されていたら、内容にかかわらず差し戻す。
+- 同じ問題を2回差し戻しても直らなければ、繰り返さずに設計と Failure Matrix を見直す。
+- `status` が `blocked` または `needs_approval` なら、`open_questions` に答えてから再開する。
+- 意図しない変更を取り消す前に、既存の未コミット変更が含まれていないか確かめる。

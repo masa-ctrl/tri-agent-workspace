@@ -1,0 +1,93 @@
+{
+  "title": "Handoff",
+  "description": "エージェント間の引き継ぎ報告",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "task_id",
+    "from_role",
+    "to_role",
+    "status",
+    "matrix_version",
+    "changed_files",
+    "tests",
+    "blocking_defects",
+    "accepted_limitations",
+    "open_questions",
+    "handoff_markdown_path",
+    "next_action"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "タスク ID（例: IMPL-001）"
+    },
+    "from_role": {
+      "type": "string",
+      "enum": ["tech-lead", "implementer", "qa-spec-controller"],
+      "description": "報告するロール"
+    },
+    "to_role": {
+      "type": "string",
+      "enum": ["tech-lead", "implementer", "qa-spec-controller", "pm"],
+      "description": "次に対応するロール"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["completed", "needs_approval", "needs_review", "blocked"],
+      "description": "タスクの状態"
+    },
+    "matrix_version": {
+      "type": "string",
+      "description": "準拠した Failure Matrix の版。該当なしは N/A"
+    },
+    "changed_files": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "作成・更新・削除したファイルの、プロジェクトルートからの相対パス"
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "passed", "failed", "skipped", "not_run"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "実行したテストコマンド。未実行なら空文字列"
+        },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "失敗と予期しない例外の合計"
+        },
+        "skipped": { "type": "integer", "minimum": 0 },
+        "not_run": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "blocking_defects": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "完了を妨げる欠陥"
+    },
+    "accepted_limitations": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "承認済みの既知制限（FM-xxx を併記）"
+    },
+    "open_questions": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "判断を仰ぐ未決事項"
+    },
+    "handoff_markdown_path": {
+      "type": "string",
+      "description": "詳細を書いた Markdown の相対パス。なければ空文字列"
+    },
+    "next_action": {
+      "type": "string",
+      "description": "次のロールに依頼する具体的な作業"
+    }
+  }
+}

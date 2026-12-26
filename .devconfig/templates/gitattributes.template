@@ -1,0 +1,10 @@
+# 改行コードを OS によらず統一する
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.py text eol=lf
+
+# Windows 用スクリプトは CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf

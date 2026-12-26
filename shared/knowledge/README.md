@@ -1,0 +1,46 @@
+# shared/knowledge/
+
+[English](#english) | [日本語](#日本語)
+
+## English
+
+Lessons, observations and improvement ideas that apply across projects.
+
+### Adding an entry
+
+- File name: `YYYY-MM-DD-<short-slug>.md`
+- Language: Japanese by default. To work in English, see the root [README](../../README.md#using-it-in-english).
+- Never include credentials, personal data or absolute paths from your own machine.
+
+**When an agent records something** with `record-learning` or `extract-knowledge`:
+
+1. It saves a draft in `drafts/` and asks the PM (a human) to review it. Drafts are not tracked by Git.
+2. After approval, the file moves to `shared/knowledge/` and gets one line in [INDEX.md](INDEX.md).
+
+**When a person adds an entry**, they can create the file here directly and add the line to the index.
+
+### Using the entries
+
+Agents may look for related entries before starting work. Entries are background information: a project's `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` always take priority.
+
+---
+
+## 日本語
+
+プロジェクト横断のナレッジ（学び・気づき・改善候補）を蓄積する場所。
+
+### ファイルの作り方と承認フロー
+
+- ファイル名: `YYYY-MM-DD-<短いスラッグ>.md`
+- 言語: 既定は日本語。英語で運用する場合は、ルートの [README](../../README.md#英語で運用する) を参照する
+- 個人環境の絶対パス、個人情報、認証情報は書かない
+- **エージェントが記録する場合（`record-learning` / `extract-knowledge` スキル）**:
+  1. まず `drafts/` にドラフト（提案）として保存し、PM（人間）のレビューを求める。ドラフトは Git で追跡しない
+  2. PM 承認後に `shared/knowledge/` 直下へ移動し、[INDEX.md](INDEX.md) に1行追記する
+- **人間が直接追加する場合**:
+  - `shared/knowledge/` 直下にファイルを作成し、`INDEX.md` に1行追記してよい
+
+### 参照ルール
+
+- 各エージェントは作業開始時に関連するナレッジがないか確認してよい
+- ここの内容は「参考情報」であり、各プロジェクトのルール（`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`）が常に優先される

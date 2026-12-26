@@ -1,0 +1,43 @@
+# {{PROJECT_NAME}}
+
+{{PROJECT_DESCRIPTION}}
+
+## 技術スタック
+
+{{TECH_STACK}}
+
+## 必要環境
+
+{{REQUIREMENTS}}
+
+## セットアップ
+
+（依存関係の導入手順とビルドコマンドを記載する。ビルド成果物は `.local/build/` に出力する）
+
+## 使い方
+
+（基本的な使い方と実行例を記載する）
+
+## テスト
+
+（テストの実行コマンドを記載する）
+
+## ディレクトリ構造
+
+```text
+src/            ソースコード
+tests/          テスト
+docs/           ドキュメント
+scripts/        補助スクリプト
+third_party/    外部依存
+```
+
+## 開発に参加する
+
+- 共通規約: [AGENTS.md](AGENTS.md)
+- 現在の進捗: [docs/STATUS.md](docs/STATUS.md)
+- AI エージェントとの開発手法: [docs/AI_DRIVEN_DEVELOPMENT_PRACTICE.md](docs/AI_DRIVEN_DEVELOPMENT_PRACTICE.md)
+
+## ライセンス
+
+MIT License（[LICENSE](LICENSE) を参照）
