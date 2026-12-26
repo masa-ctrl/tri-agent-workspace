@@ -95,6 +95,10 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app
 | Implementer | Claude Code | 設計提案と実装 | `CLAUDE.md` |
 | QA / Spec Controller | Codex | Failure Matrix、テスト、独立レビュー | `qa-spec-controller` スキル |
 
+表の担当は自由に入れ替えられる。呼び出し時に指定したロールを優先し、指定がなければプロジェクトの既定の担当に従う。既定の担当を変えるには、プロジェクトに生成された `AGENTS.md` のロール表を編集する。共有スキルは `.agents/skills/` と `.claude/skills/` の両方に同期される。
+
+重要な作業では、設計審査・実装・検証をそれぞれ別のエージェントが担う。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
+
 全員に共通する規約は `AGENTS.md` に置く。`CLAUDE.md` は `@AGENTS.md` でこれを読み込む。
 承認済み要件の範囲内の設計とテストは Tech Lead が審査する。要件の変更、共通ルールの改定、最終受入れなどは PM（人間）が決める。
 

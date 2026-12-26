@@ -28,6 +28,10 @@ This workspace is built around that lesson:
 | Implementer | Claude Code | Proposes a design, then implements it against approved tests |
 | QA / Spec Controller | Codex | Defines the Failure Matrix, writes tests, reviews independently |
 
+**These assignments are defaults. Any agent can fill any seat.** For critical work, assign design review, implementation and verification to three different agents. No agent may approve its own work.
+
+For each task, the agent uses the role you specify when you invoke it. If you omit the role, the project default applies. To change the defaults for the whole project, edit the role table in the project's generated `AGENTS.md`.
+
 You are the PM. You decide requirements, major known limitations, shared rules and final acceptance.
 
 Work is sorted into three levels, so small fixes stay cheap:
@@ -188,6 +192,10 @@ AI エージェントは、全テストに合格しても間違っているこ�
 | Tech Lead | Antigravity（Gemini） | 設計の審査、Failure Matrix の承認、成果物の検査 |
 | Implementer | Claude Code | 設計を提案し、承認済みのテストに沿って実装する |
 | QA / Spec Controller | Codex | Failure Matrix の定義、テストの作成、独立レビュー |
+
+**表は既定の組み合わせを示しており、各席の担当は自由に入れ替えられる。** 重要な作業では、設計審査・実装・検証をそれぞれ別のエージェントが担う。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
+
+タスクごとに担当を変えるには、エージェントの呼び出し時にロールを指定する。指定がなければ既定の担当に従う。プロジェクト全体の既定値を変えるには、そのプロジェクトに生成された `AGENTS.md` のロール表を編集する。
 
 PM はあなた自身である。要件、重大な既知制限、共通ルール、最終受入れを決める。
 
