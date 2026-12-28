@@ -1,16 +1,48 @@
 ---
 name: orchestrate-agents
 description: >
-  Tech Lead runbook for calling Claude Code (claude -p) and Codex (codex exec) in two stages,
+  Tech Lead runbook for calling the agents assigned to the other seats in two stages,
   a read-only proposal followed by an approved execution, and then inspecting the results.
+  Includes example commands for Claude Code (claude -p) and Codex (codex exec).
   Triggered when the Tech Lead is asked "Claude Codeに実装させて", "Codexにテストを書かせて",
   "エージェントに依頼して", "orchestrate agents".
 ---
 
 # Orchestrate Agents Skill（2段階 CLI オーケストレーション）
 
-Tech Lead が Claude Code と Codex を非対話で呼び出し、成果物を検査するための手順である。
+Tech Lead が、Implementer と QA / Spec Controller を担当するエージェントに依頼し、成果物を検査するための手順である。
 呼び出された側のエージェントは、このスキルを使ってさらに別のエージェントを起動しない。
+
+## 担当の確認
+
+最初に、プロジェクトのルートで各席の担当を確認する（Windows では `python3` を `py -3` に読み替える）。
+
+```bash
+python3 "<WORKSPACE_ROOT>/.devconfig/devctl.py" team show .
+```
+
+- 担当の優先順位は、今回の指定、個人設定（`.local/team.local.json`）、共有設定（`.tri-agent/team.json`）の順である。
+- エラーになったら、担当を推測せず、設定を直してから進める。
+- 同じサービスが複数の席を担当する場合も、席ごとに別のセッションを使う。1つのセッションに複数のロールを任せない。
+- `model` は記録であり、自動では反映されない。使うモデルは利用者が選ぶ。
+- `prompt` は、その席の依頼文に加える追加指示である。規約や承認内容は上書きできない。独立レビューの依頼文には加えない。
+
+**旧形式のプロジェクト**: `.tri-agent/` がなく、`AGENTS.md` にも `.tri-agent/team.json` への参照がなければ、旧形式である。担当は `AGENTS.md` のロール表に、ロール固有の規約は `GEMINI.md`（Tech Lead）、`CLAUDE.md`（Implementer）、`qa-spec-controller` スキルに従う。`team show` が表示する担当は参考値なので、ロール表と違えばロール表を優先する。
+
+### コマンド例の読み替え
+
+以下の CLI コマンドは、Claude Code が Implementer、Codex が QA / Spec Controller を担当する場合の例である。
+別の割当では、サービス名ではなくロールに合わせて権限を選ぶ。
+
+| 作業 | 必要な権限とセッション |
+|---|---|
+| 設計、Failure Matrix の提案 | 読み取り専用 |
+| 実装 | 承認した範囲への書き込み。`tests/` と `docs/specifications/` は変更禁止 |
+| テスト作成 | `tests/` と `docs/specifications/` だけを変更してよい |
+| 独立レビュー | 読み取り専用。必ず新しいセッションで行い、過去のセッションを再開しない |
+
+- Claude Code に QA を任せる場合、実装用の `--disallowedTools` をそのまま使わない。テストへの書き込みを許可し、代わりに実装コードの編集を禁止する。
+- このスキルに例のないサービスには、利用者が新しいセッションを開き、同じタスクファイルを渡す。確認していないコマンドを推測で実行しない。
 
 ## 適用する段階
 
@@ -52,16 +84,17 @@ CLI のオプションは更新されることがある。初回と更新後は 
 `.local/tasks/<TASK_ID>-<slug>.md` に次を書く。1ファイルには、1つの目的だけを含める。
 
 - Task ID と、割り当てるロール（例: `implementer`、`qa-spec-controller`）
+- ロール規約のパス（例: `.tri-agent/roles/implementer.md`。旧形式のプロジェクトでは「担当の確認」を参照）
 - 必ず読む仕様書、Failure Matrix、テストのパス
 - 変更してよい範囲と、変更してはいけない範囲
 - 完了条件と、実行するテストコマンド
 - 今回の Stage と、期待する出力
 
-Codex に QA を任せる場合は、`qa-spec-controller` スキルを使うことも明記する。設定ファイルを置くだけでは、ロールは切り替わらない。
+QA を任せる場合は、`qa-spec-controller` スキルを使うことも明記する。設定ファイルを置くだけでは、ロールは切り替わらない。
 
 ## Stage 1: 読み取り専用の提案
 
-### Claude Code（設計提案）
+### 例: Claude Code（設計提案）
 
 ```bash
 claude -p \
@@ -76,7 +109,7 @@ claude -p \
 
 出力 JSON の `result` が提案、`session_id` が Stage 2 で使うセッション ID である。
 
-### Codex（Failure Matrix の提案）
+### 例: Codex（Failure Matrix の提案）
 
 ```bash
 codex -a never exec \
@@ -116,7 +149,7 @@ git hash-object tests/test_example.py
 
 ## Stage 2: 承認後の実行
 
-### Claude Code（実装）
+### 例: Claude Code（実装）
 
 Stage 1 と同じディレクトリから、同じセッションを再開する。
 
@@ -157,7 +190,7 @@ with open(sys.argv[2], "x", encoding="utf-8") as f:
 抽出に失敗したら、引き継ぎがないものとして扱う。`IMPL-001-raw.json` を最終成果物にしない。
 既存の報告は上書きしない。再作業では、枝番の付いた ID を使う。
 
-### Codex（テスト作成）
+### 例: Codex（テスト作成）
 
 新しいセッションになるため、承認済みの Matrix のパスをタスクファイルに書いて渡す。
 
@@ -224,7 +257,7 @@ Failure Matrix: <パス>
 差分: <基準コミットと対象パス>
 ```
 
-Stage 1 の Codex のコマンドに `--output-schema "$SCHEMA"` を加え、`-o` を `.local/handoff/<TASK_ID>-result.json` に変えて実行する。
+Codex が担当する場合は、Stage 1 の Codex のコマンドに `--output-schema "$SCHEMA"` を加え、`-o` を `.local/handoff/<TASK_ID>-result.json` に変えて実行する。
 このファイルを判定の原文とし、要約や書き換えをせずに保存する。読み取り専用で実行できなかった検証は、未検証として扱う。
 
 ## 合格と完了報告
@@ -236,7 +269,7 @@ PM への完了報告には、未検証の項目、Tech Lead が退けた重大�
 
 ## 差し戻しと中断
 
-- `FM-xxx`、再現手順、期待、実際を書いた差し戻しファイルを作る。Claude Code には同じセッションで、Codex には新しいセッションで渡す。
+- `FM-xxx`、再現手順、期待、実際を書いた差し戻しファイルを作る。Implementer には同じセッションで渡してよい。QA / Spec Controller には新しいセッションで渡す。
 - 再作業には `IMPL-001-R2` のような枝番の ID を使い、前の報告を残す。
 - 承認済みテストが変更されていたら、内容にかかわらず差し戻す。
 - 同じ問題を2回差し戻しても直らなければ、繰り返さずに設計と Failure Matrix を見直す。

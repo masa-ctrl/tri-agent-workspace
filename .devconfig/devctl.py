@@ -5,6 +5,7 @@
     new-project   テンプレートから新規プロジェクトを生成する
     sync-skills   shared/skills をプロジェクトへスキル単位で配布する
     bootstrap     ワークスペース直下の共通ルール・スキル・標準ディレクトリを整える
+    team show     プロジェクトの3席の担当を、個人設定も反映して表示する
     doctor        プロジェクトまたはワークスペースの健全性を検査する
 
 設計方針:
@@ -14,6 +15,7 @@
 """
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -25,6 +27,12 @@ import subprocess
 import sys
 import uuid
 
+# 検査や表示だけのコマンドで __pycache__ を作らない。
+sys.dont_write_bytecode = True
+# PYTHONSAFEPATH などでスクリプトの場所が検索対象から外れていても読み込めるようにする。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import team  # noqa: E402
+
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 SKILL_TARGETS = (Path(".agents", "skills"), Path(".claude", "skills"))
 # 旧構成でのみ使っていた配布先。リンクの解除だけを行い、新しくは作らない。
@@ -32,6 +40,11 @@ LEGACY_CODEX_SKILLS = Path(".codex", "skills")
 MANIFEST = Path(".local", "synced-skills.json")
 BACKUPS = Path(".local", "backups")
 UNTRACKED_PATHS = (".agents/skills", ".claude/skills", ".codex/skills", ".local")
+ROLE_DOCUMENTS = {role: (team.ROLES_DIR / f"{role}.md").as_posix() for role in team.ROLES}
+# 欠けると clone した人に担当や規約が伝わらないため、必ず Git で追跡するファイル。
+REQUIRED_TRACKED = (
+    ".gitignore", *RULE_FILES, team.SHARED.as_posix(), *ROLE_DOCUMENTS.values(),
+)
 
 # new-project が生成する設定。なくても動作するため、doctor は警告に留める。
 PROJECT_SETTINGS = (Path(".claude", "settings.json"), Path(".codex", "config.toml"))
@@ -44,9 +57,11 @@ STANDARD_DIRECTORIES = (
 ) + PROJECT_CONTAINERS
 PROJECT_DIRECTORIES = (
     "src", "tests", "docs", "scripts", "third_party",
-    ".claude/agents", ".codex/agents", ".agents",
+    ".claude/agents", ".codex/agents", ".agents", ".tri-agent/roles",
     ".local/build", ".local/cache", ".local/handoff", ".local/tasks",
 )
+# 生成中のプロジェクトを置く一時ディレクトリの接頭辞。`.` で始まるので、案件名とは重ならない。
+STAGING_PREFIX = ".devctl-"
 # Git は空ディレクトリを記録しないため、目印のファイルを置く場所。
 KEEP_DIRECTORIES = (
     "src", "tests", "scripts", "third_party", ".claude/agents", ".codex/agents",
@@ -63,6 +78,7 @@ TEMPLATE_OUTPUTS = {
     "editorconfig.template": ".editorconfig",
     "claude-settings.json.template": ".claude/settings.json",
     "codex-config.toml.template": ".codex/config.toml",
+    **{f"roles/{role}.md.template": output for role, output in ROLE_DOCUMENTS.items()},
 }
 
 WINDOWS_FORBIDDEN = ':*?"<>|'
@@ -173,12 +189,27 @@ def expand_user(value):
         raise DevctlError(f"パスを解決できません: {value}（{exc}）") from exc
 
 
+def resolve_directory(path):
+    """実在するディレクトリなら解決済みのパスを返し、そうでなければ None を返す。
+
+    resolve は `missing/..` や `file/..` を、リンク先の中も含めて字句だけで打ち消し、別の場所を
+    返すことがある。そのため、解決する前のパスを OS に問い合わせて確かめる。OS も `..` を
+    先に打ち消すことがあるので（Windows）、`..` の直前までのパスも先頭から順に調べる。
+    """
+    parts = path.parts
+    parents = [Path(*parts[:index]) for index, part in enumerate(parts) if part == ".."]
+    return path.resolve() if all(os.path.isdir(p) for p in (*parents, path)) else None
+
+
 def resolve_root(value):
-    """--root、またはこのファイルの位置からワークスペースルートを求める。"""
-    root = expand_user(value) if value else Path(__file__).resolve().parent.parent
-    root = root.resolve()
-    if not root.is_dir():
-        raise DevctlError(f"ワークスペースルートが見つかりません: {root}")
+    """--root、または省略時はこのファイルの位置からワークスペースルートを求める。"""
+    if value is None:
+        return Path(__file__).resolve().parent.parent
+    if not value.strip():
+        raise DevctlError("--root のパスが空です")
+    root = resolve_directory(expand_user(value))
+    if root is None:
+        raise DevctlError(f"ワークスペースルートが見つかりません: {value}")
     return root
 
 
@@ -222,8 +253,8 @@ def resolve_project(root, value):
         raise DevctlError("プロジェクトパスが空です")
     given = expand_user(value)
     # given が絶対パスなら、どちらの結合結果も given 自身になる。
-    found = [p for p in ((root / given).resolve(), (Path.cwd() / given).resolve())
-             if p.is_dir()]
+    candidates = (resolve_directory(root / given), resolve_directory(Path.cwd() / given))
+    found = [p for p in candidates if p is not None]
     for candidate in found:
         if is_inside(candidate, root):
             return candidate
@@ -375,25 +406,49 @@ def git_config(cwd, key):
     return run_git(cwd, "config", "--get", key, check=False).stdout.strip()
 
 
-def list_forbidden_paths(project, *options):
-    """スキルや .local 配下を対象に、git ls-files の結果をパスの一覧で返す。"""
-    output = run_git(project, "ls-files", "-z", *options, "--", *UNTRACKED_PATHS).stdout
+def list_files(project, paths, *options):
+    """paths を対象に、git ls-files の結果をパスの一覧で返す。"""
+    output = run_git(project, "ls-files", "-z", *options, "--", *paths).stdout
     return [path for path in output.split("\0") if path]
 
 
 def tracked_forbidden_paths(project):
     """Git に登録してはいけないパスのうち、追跡中（ステージ済みを含む）のものを返す。"""
-    return list_forbidden_paths(project)
+    return list_files(project, UNTRACKED_PATHS)
 
 
 def exposed_forbidden_paths(project):
     """Git に登録してはいけないパスのうち、ignore から漏れた未追跡のものを返す。"""
-    return list_forbidden_paths(project, "--others", "--exclude-standard")
+    return list_files(project, UNTRACKED_PATHS, "--others", "--exclude-standard")
 
 
-def create_initial_commit(project):
-    run_git(project, "init", "--quiet")
-    run_git(project, "add", "--", ".")
+def untracked_required_paths(project):
+    """必ず追跡するファイルのうち、Git のインデックスにないものを返す。"""
+    tracked = set(list_files(project, REQUIRED_TRACKED))
+    return [path for path in REQUIRED_TRACKED if path not in tracked]
+
+
+def create_initial_commit(project, verify, author):
+    """LICENSE を加えて初回コミットを作成する。author が空なら Git の user.name を使う。
+
+    他者のリポジトリに書かないよう、書き込む前に毎回 verify を呼ぶ。
+    """
+    def git(*args):
+        verify()
+        run_git(project, *args)
+
+    git("init", "--quiet")
+    # 名義は作成先によって変わることがある（includeIf など）ため、init の後に調べる。
+    holder = " ".join((author or git_config(project, "user.name")).split())
+    text = MIT_LICENSE.format(year=datetime.date.today().year,
+                              author=holder or "Project Contributors")
+    verify()
+    with open(project / "LICENSE", "xb") as file:  # 既にあれば上書きせず失敗する
+        file.write(text.encode("utf-8"))
+    git("add", "--", ".")
+    # 利用者個人の除外設定（core.excludesFile など）に一致しても、必須ファイルは登録する。
+    # 強制するのは列挙したファイルだけなので、.local/ などは除外されたままになる。
+    git("add", "--force", "--", *REQUIRED_TRACKED)
     tracked = tracked_forbidden_paths(project)
     if tracked:
         raise DevctlError(f"Git 管理外のはずのファイルが登録されました: {', '.join(tracked)}")
@@ -402,8 +457,9 @@ def create_initial_commit(project):
     for key, fallback in (("user.name", "AI Dev Pipeline"), ("user.email", "devctl@local")):
         if not git_config(project, key):
             identity += ["-c", f"{key}={fallback}"]
-    run_git(project, *identity, "commit", "--quiet", "-m",
-            "chore: initial project setup with AI-driven development config")
+    git(*identity, "commit", "--quiet", "-m",
+        "chore: initial project setup with AI-driven development config")
+    verify()
 
 
 # --- スキル同期 --------------------------------------------------------------
@@ -525,8 +581,11 @@ def remove_stale_links(base, root):
                 info(f"廃止された共有スキルのリンクを削除しました: {path}")
 
 
-def sync_skills(root, base, mode):
-    """共有スキルを base の両配布先に置く。共有元にない独自スキルには触れない。"""
+def sync_skills(root, base, mode, quiet=False):
+    """共有スキルを base の両配布先に置く。共有元にない独自スキルには触れない。
+
+    より大きな処理の途中で呼ぶ場合は、quiet で完了の表示を省く。
+    """
     skills = shared_skills(root)
     check_sync_paths(base, root)
     prepare_skill_directories(base, root)
@@ -551,7 +610,8 @@ def sync_skills(root, base, mode):
     if result == "copy" and mode == "auto":
         warn("symlink を作成できないためコピーで配置しました。共有スキルの更新後は"
              " sync-skills を再実行してください")
-    info(f"共有スキル {len(skills)} 件を同期しました（{result}）: {base}")
+    if not quiet:
+        info(f"共有スキル {len(skills)} 件を同期しました（{result}）: {base}")
 
 
 def command_sync_skills(args):
@@ -569,6 +629,8 @@ def command_sync_skills(args):
     for container in SYNC_ALL_CONTAINERS:
         parent = root / container
         for path in sorted(parent.iterdir()) if parent.is_dir() else ():
+            if path.name.startswith(STAGING_PREFIX):  # new-project が生成中のもの
+                continue
             if not path.is_dir() or not any((path / m).exists() for m in ("AGENTS.md", ".git")):
                 continue
             count += 1
@@ -679,10 +741,11 @@ def collect_values(args, name):
     }
 
 
-def render_files(root, values, author):
-    """生成する全ファイルを {相対パス: バイト列} としてメモリ上に組み立てる。
+def render_files(root, values):
+    """生成するファイルを {相対パス: バイト列} としてメモリ上に組み立てる。
 
     テンプレートの不備や文字コードの問題を、ディレクトリ作成前に見つけるため。
+    LICENSE は作成先の Git 名義が必要なので、create_initial_commit で作る。
     """
     templates = root / ".devconfig" / "templates"
     files = {}
@@ -698,49 +761,144 @@ def render_files(root, values, author):
 
         # 関数で1回だけ置換するので、値の中の \ や波括弧は解釈されない。
         text = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+        if template.startswith("roles/") and not text.strip():
+            raise DevctlError(f"ロール規約のテンプレートが空です: {path}")
         files[output] = PLACEHOLDER.sub(substitute, text).encode("utf-8")
-    license_text = MIT_LICENSE.format(year=datetime.date.today().year, author=author)
-    files["LICENSE"] = license_text.encode("utf-8")
     for directory in KEEP_DIRECTORIES:
         files[f"{directory}/.gitkeep"] = b""
     return files
 
 
+@contextlib.contextmanager
+def guard_directory(path, remove=None, moved_to=None):
+    """ディレクトリ path の実体を記録し、今もその実体かを調べる関数 is_same を渡す。
+
+    remove を渡すと、処理が失敗したときに path を取り除く。兄弟の moved_to へ移動した後なら、
+    path に戻してから取り除く。別の実体に入れ替わっていれば、他者の成果物を消さないよう
+    何も削除しない。
+    """
+    # 開いている間は inode 番号が再利用されないので、削除後に作り直された別物とも区別できる。
+    # Windows ではディレクトリを開けないが、NTFS のファイル ID はすぐには再利用されない。
+    try:
+        descriptor = os.open(path, os.O_RDONLY)
+    except OSError:
+        descriptor = None
+    try:
+        identity = os.stat(path) if descriptor is None else os.fstat(descriptor)
+        location = os.path.realpath(path)
+
+        def is_same(candidate=path):
+            expected = (location if candidate == path
+                        else os.path.join(os.path.dirname(location), candidate.name))
+            try:
+                # stat はリンクを辿るため、リンクへの差し替えは解決後のパスで見分ける。
+                return (os.path.samestat(identity, os.stat(candidate))
+                        and os.path.realpath(candidate) == expected)
+            except OSError:
+                return False
+
+        try:
+            yield is_same
+        except BaseException:
+            if remove is not None:
+                try:
+                    if moved_to is not None and is_same(moved_to):
+                        os.rename(moved_to, path)
+                    if is_same():
+                        remove(path)
+                    else:
+                        warn(f"作成後に移動または差し替えられたため、後始末をしていません: {path}")
+                except OSError as exc:
+                    warn(f"作成したディレクトリを削除できませんでした: {path}（{exc}）")
+            raise
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+def publish(staging, project):
+    """完成した staging を project へ移す。既に何かあれば、空でも上書きせず失敗する。"""
+    try:
+        if os.name == "nt":
+            os.rename(staging, project)
+            return
+        # POSIX の rename は空ディレクトリを置き換えてしまうため、先に mkdir で場所を確保する。
+        project.mkdir()
+        with guard_directory(project, os.rmdir):
+            os.rename(staging, project)
+    except FileExistsError as exc:
+        raise DevctlError(f"既に存在するため作成できません: {project}") from exc
+
+
+def build_project(root, project, files, skill_mode, author, category_is_same):
+    """兄弟の一時ディレクトリで files とスキルを用意し、project へ移してから初回コミットを行う。
+
+    作成先を他者が同時に使っても混ざらないよう、用意が済むまで project には何も書かない。
+    Git は、最終的なパスに対する利用者の設定（includeIf など）を反映するため、移動後に実行する。
+    """
+    # 相対リンクが移動後も有効なように、project と同じ階層に置く。
+    staging = project.with_name(STAGING_PREFIX + uuid.uuid4().hex[:12])
+    staging.mkdir()
+    with guard_directory(staging, remove_path, moved_to=project) as is_ours:
+        def require_ours(path):
+            if not (category_is_same() and is_ours(path)):
+                raise DevctlError(f"生成中に移動または差し替えられたため中止しました: {project}")
+
+        for directory in PROJECT_DIRECTORIES:
+            require_ours(staging)  # 失われた staging を、parents=True が作り直すのを防ぐ
+            (staging / directory).mkdir(parents=True, exist_ok=True)
+        for relative, content in files.items():
+            (staging / relative).write_bytes(content)
+        sync_skills(root, staging.resolve(), skill_mode, quiet=True)
+        require_ours(staging)
+        publish(staging, project)
+        create_initial_commit(project, lambda: require_ours(project), author)
+
+
 def command_new_project(args):
+    # argparse の既定では後の値が黙って採用されるため、すべて受け取ってから拒否する。
+    if args.team and len(args.team) > 1:
+        raise DevctlError("--team は1回だけ指定してください（1席ずつの変更には --assign を使います）")
     root = resolve_root(args.root)
     category, name = validate_project_name(args.name)
     project = check_destination(root, category, name)
+    seats = team.compose(args.team[0] if args.team else team.STANDARD,
+                         team.parse_assignments(args.assign))
     if shutil.which("git") is None:
         raise DevctlError("git コマンドが見つかりません。インストールしてください")
     shared_skills(root)  # 資材不足なら、入力を求める前に失敗させる
     values = collect_values(args, name)
-    author = " ".join((args.author or git_config(root, "user.name")).split())
-    files = render_files(root, values, author or "Project Contributors")
+    files = render_files(root, values)
+    files[team.SHARED.as_posix()] = (team.to_json(seats) + "\n").encode("utf-8")
 
-    category_existed = project.parent.is_dir()
-    project.parent.mkdir(exist_ok=True)
+    # 事前の存在確認では、直後に他者が作った場合と区別できない。mkdir の成否で判断する。
     try:
-        project.mkdir()  # 既存なら失敗するので、以降の後始末は自分が作った分だけになる
-    except FileExistsError as exc:
-        raise DevctlError(f"既に存在するため作成できません: {project}") from exc
-    try:
-        for directory in PROJECT_DIRECTORIES:
-            (project / directory).mkdir(parents=True, exist_ok=True)
-        for relative, content in files.items():
-            (project / relative).write_bytes(content)
-        sync_skills(root, project.resolve(), args.skill_mode)
-        create_initial_commit(project)
-    except BaseException:
-        # 中途半端なプロジェクトが残ると、同じ名前で再実行できなくなる。
-        try:
-            remove_path(project)
-            if not category_existed:
-                project.parent.rmdir()
-        except OSError as exc:
-            warn(f"作成途中のディレクトリを削除できませんでした: {project}（{exc}）")
-        raise
+        project.parent.mkdir()
+        remove = os.rmdir  # 空のときだけ成功するので、中に他者の成果物があれば残る
+    except FileExistsError:
+        check_destination(root, category, name)  # 入力待ちの間に差し替えられた場合に備える
+        remove = None
+    with guard_directory(project.parent, remove) as category_is_same:
+        build_project(root, project, files, args.skill_mode, args.author, category_is_same)
     info(f"プロジェクトを作成しました: {project}")
     info("次のステップ: AGENTS.md と docs/STATUS.md をプロジェクトに合わせて調整してください")
+    info("3席の担当は devctl.py team show で確認できます")
+    return 0
+
+
+# --- team --------------------------------------------------------------------
+
+
+def command_team_show(args):
+    root = resolve_root(args.root)
+    assignments = team.parse_assignments(args.assign)
+    project = resolve_project(root, args.project_path)
+    if not (project / "AGENTS.md").is_file():
+        raise DevctlError(f"AGENTS.md がないため、プロジェクトとして扱えません: {project}")
+    seats, legacy = team.load(project, assignments)
+    if legacy:
+        warn(team.LEGACY_NOTICE)  # 標準エラーに出し、--json の出力には混ぜない
+    print(team.to_json(seats) if args.json else team.describe(seats))
     return 0
 
 
@@ -948,8 +1106,21 @@ def has_hardcoded_home(line):
     return bool(HARDCODED_PATH.search(URL.sub("URL", re.sub(r"\\+", "/", line))))
 
 
+def check_team(report, project):
+    """チーム設定とロール規約を調べる。旧形式は移行を強制せず、警告に留める。"""
+    errors, warnings = [], []
+    try:
+        _, legacy = team.load(project)
+        if legacy:
+            warnings.append(team.LEGACY_NOTICE)
+    except HANDLED_ERRORS as exc:
+        errors.append(str(exc))
+    report.add("team", errors, warnings)
+
+
 def check_project(report, root, project):
     check_rule_files(report, project)
+    check_team(report, project)
     check_skills(report, root, project)
     report.add("settings", warnings=[f"設定ファイルがありません: {project / name}"
                                      for name in PROJECT_SETTINGS
@@ -971,7 +1142,10 @@ def check_project(report, root, project):
                 *summarize_forbidden("Git の除外設定から漏れています",
                                      exposed_forbidden_paths(project)),
             ]
-        except DevctlError as exc:
+            if not team.is_legacy(project):
+                errors += [f"必須ファイルが Git に登録されていません: {path}"
+                           for path in untracked_required_paths(project)]
+        except HANDLED_ERRORS as exc:
             errors = [f"Git の追跡状態を検査できません: {exc}"]
         report.add("git-tracking", errors)
 
@@ -1050,8 +1224,8 @@ def build_parser():
         prog="devctl.py", description="マルチエージェント開発ワークスペースの管理 CLI")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
-    def add_command(name, handler, summary):
-        command = commands.add_parser(name, help=summary, description=summary)
+    def add_command(name, handler, summary, group=commands):
+        command = group.add_parser(name, help=summary, description=summary)
         command.add_argument("--root", metavar="PATH",
                              help="ワークスペースルート（既定: .devconfig の親）")
         command.set_defaults(handler=handler)
@@ -1060,6 +1234,12 @@ def build_parser():
     def add_skill_mode(command):
         command.add_argument("--skill-mode", choices=("auto", "symlink", "copy"),
                              default="auto", help="配置方式（既定: auto）")
+
+    def add_assign(command, summary):
+        command.add_argument("--assign", action="append", metavar="ROLE=PROVIDER",
+                             help=f"{summary}。席ごとに繰り返し指定できる"
+                                  f"（ROLE: {', '.join(team.ROLES)}。"
+                                  f"PROVIDER: {', '.join(team.PROVIDERS)}）")
 
     new = add_command("new-project", command_new_project, "新規プロジェクトを作成する")
     new.add_argument("name", metavar="<category>/<project_name>")
@@ -1072,8 +1252,23 @@ def build_parser():
     new.add_argument("--naming", choices=[*NAMING_ALIASES, *NAMING_STYLES], help="命名規約")
     new.add_argument("--phase", help="初期フェーズ（docs/STATUS.md に記載）")
     new.add_argument("--requirements", help="必要環境")
-    new.add_argument("--author", help="LICENSE の著作権者（既定: Git の user.name）")
+    new.add_argument("--author", help="LICENSE の著作権者（既定: 作成先で有効な Git の user.name）")
+    new.add_argument("--team", choices=[*team.PRESETS, team.CUSTOM], action="append",
+                     help="3席の担当のプリセット（既定: standard）。1回だけ指定できる。"
+                          "custom では3席すべてを --assign で指定する")
+    add_assign(new, "プリセットの担当を変更する")
     add_skill_mode(new)
+
+    team_parser = commands.add_parser("team", help="3席の担当を確認する",
+                                      description="3席の担当を確認する")
+    team_commands = team_parser.add_subparsers(
+        dest="team_command", metavar="<team_command>", required=True)
+    show = add_command("show", command_team_show,
+                       "個人設定も反映した3席の担当を表示する（変更はしない）", team_commands)
+    show.add_argument("project_path", metavar="<project_path>")
+    add_assign(show, "今回の表示にだけ反映する（保存しない）")
+    show.add_argument("--json", action="store_true",
+                      help="解決済みの設定を team.json と同じ形式で出力する")
 
     sync = add_command("sync-skills", command_sync_skills, "共有スキルをプロジェクトへ配布する")
     sync.add_argument("project_path", nargs="?", metavar="<project_path>")

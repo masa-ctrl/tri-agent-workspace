@@ -30,11 +30,14 @@ tests/          テスト
 docs/           ドキュメント
 scripts/        補助スクリプト
 third_party/    外部依存
+.tri-agent/     AI エージェントの担当とロール規約
 ```
 
 ## 開発に参加する
 
 - 共通規約: [AGENTS.md](AGENTS.md)
+- AI エージェントの担当: [.tri-agent/team.json](.tri-agent/team.json)
+- ロールごとの規約: [.tri-agent/roles/](.tri-agent/roles/)
 - 現在の進捗: [docs/STATUS.md](docs/STATUS.md)
 - AI エージェントとの開発手法: [docs/AI_DRIVEN_DEVELOPMENT_PRACTICE.md](docs/AI_DRIVEN_DEVELOPMENT_PRACTICE.md)
 

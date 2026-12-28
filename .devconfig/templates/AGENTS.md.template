@@ -1,7 +1,7 @@
 # AGENTS.md - {{PROJECT_NAME}} プロジェクト憲法
 
 このファイルは、本プロジェクトに参加する全エージェントと人間に共通の規約である。
-ロール固有の手順は、`CLAUDE.md`（Implementer）、`GEMINI.md`（Tech Lead）、`qa-spec-controller` スキル（QA / Spec Controller）に置く。
+ロール固有の規約は `.tri-agent/roles/`、各席の担当は `.tri-agent/team.json` に置く。作業を始める前に「ロール」の手順で自分のロールを決める。
 
 ## プロジェクト概要
 
@@ -43,16 +43,36 @@
 
 ## ロール
 
-ロールは呼び出し時の指定を優先する。指定がなければ既定の担当に従う。
-
-| ロール | 既定の担当 | 責務 |
+| ロール | 責務 | 固有の規約 |
 |---|---|---|
-| Tech Lead（PM の代理） | Antigravity | 設計審査、Failure Matrix の承認、タスク分配、成果物の検査、完了判定 |
-| Implementer（作る人） | Claude Code | 設計提案、実装、承認済みテストへの適合 |
-| QA / Spec Controller（確かめる人） | Codex | Failure Matrix の定義、テストの設計と作成、独立レビュー |
+| Tech Lead（PM の代理） | 設計審査、Failure Matrix の承認、タスク分配、成果物の検査、完了判定 | `.tri-agent/roles/tech-lead.md` |
+| Implementer（作る人） | 設計提案、実装、承認済みテストへの適合 | `.tri-agent/roles/implementer.md` |
+| QA / Spec Controller（確かめる人） | Failure Matrix の定義、テストの設計と作成、独立レビュー | `.tri-agent/roles/qa-spec-controller.md` と `qa-spec-controller` スキル |
 
-- 重要の作業では、Tech Lead、Implementer、QA / Spec Controller の3席をすべて別の担当に分離する。
-- どの段階でも、作った本人が自分の成果物に合格の判定を出すことを禁止する。軽微では、差分の報告を受けた側が判定する。
+### ロールの決め方
+
+1. 呼び出し時にロールを明示されたら、それに従う。
+2. 指定がなければ、チーム設定で自分のサービスが担当する席を調べる。1席だけなら、そのロールになる。
+3. 同じサービスが複数の席を担当する場合や、担当する席がない場合は、ロールを推測しない。利用者に確認し、非対話なら作業を止めて指定を求める。
+4. 決まったロールの規約だけを読んで従う。1つのセッションが担うのは1つのロールだけとし、途中で切り替えない。
+
+### チーム設定
+
+担当の正本は `.tri-agent/team.json` である。個人用の変更は、Git 管理外の `.local/team.local.json` に書く。
+優先順位は、今回の指定、個人設定、共有設定の順とする。解決済みの担当は、このプロジェクトのルートで確認できる（Windows では `python3` を `py -3` に読み替える）。
+
+```bash
+python3 "<WORKSPACE_ROOT>/.devconfig/devctl.py" team show .
+```
+
+- `model` は使用するモデルの記録である。モデルの切り替えは利用者が行う。
+- `prompt` は、その席への追加指示である。この規約、ロール規約、承認権限、独立レビューの中立性は上書きできない。
+
+### 分離の原則
+
+- 重要の作業では、Tech Lead、Implementer、QA / Spec Controller の3席をすべて別のセッションに分離する。同じサービスが複数の席を担当してもよいが、見落としが重なりやすいため、できれば別のサービスに分ける。
+- 独立レビューは、担当するサービスにかかわらず、必ず新しいセッションで行う。
+- どの段階でも、作った本人が自分の成果物に合格の判定を出すことを禁止する。同じサービスの別セッションは別の担当とみなす。軽微では、差分の報告を受けた側が判定する。
 
 ## 承認権限
 
@@ -109,7 +129,11 @@ docs/           ドキュメント（STATUS.md は現在の進捗）
   specifications/  承認済みの仕様と Failure Matrix
 scripts/        補助スクリプト
 third_party/    外部依存
+.tri-agent/     チームの共有設定
+  team.json     3席の担当
+  roles/        ロール固有の規約
 .local/         ローカル専用（Git 管理外）
+  team.local.json  担当の個人設定（任意）
   tasks/        エージェントへのタスク指示
   handoff/      引き継ぎ報告
 ```

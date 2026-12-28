@@ -17,7 +17,7 @@ AI agents can pass every test and still be wrong. In [`cuda2metal`](https://gith
 This workspace is built around that lesson:
 
 - **Silent corruption is the worst failure.** Undefined or unsupported input stops with a clear error instead of a guess.
-- **Whoever builds it does not approve it.** Design review, implementation and verification belong to different agents.
+- **Whoever builds it does not approve it.** Design review, implementation and verification run in separate sessions.
 - **Boundaries come before code.** A Failure Matrix fixes what must pass, what must fail and what is a known limitation.
 
 ### How it works
@@ -28,9 +28,11 @@ This workspace is built around that lesson:
 | Implementer | Claude Code | Proposes a design, then implements it against approved tests |
 | QA / Spec Controller | Codex | Defines the Failure Matrix, writes tests, reviews independently |
 
-**These assignments are defaults. Any agent can fill any seat.** For critical work, assign design review, implementation and verification to three different agents. No agent may approve its own work.
+**These assignments are defaults. Any agent can fill any seat**, and one service can fill several. See [Choose your team](#choose-your-team).
 
-For each task, the agent uses the role you specify when you invoke it. If you omit the role, the project default applies. To change the defaults for the whole project, edit the role table in the project's generated `AGENTS.md`.
+For critical work, run design review, implementation and verification in three separate sessions. Always start a new session for the independent review. Use different services where you can, because one service tends to repeat its own blind spots. No agent may approve its own work.
+
+For each task, the agent uses the role you specify when you invoke it. If you omit the role, it looks up its seat in the team settings. If its service holds several seats or none, it asks you which role to take.
 
 You are the PM. You decide requirements, major known limitations, shared rules and final acceptance.
 
@@ -73,6 +75,34 @@ Critical work runs in two stages: a read-only proposal, then execution after app
 
 Each project gets its own Git repository and first commit. Set your commit email before creating one, as described in [Before you push](#before-you-push-protect-your-email).
 
+### Choose your team
+
+You can start with one, two or three services. Pick one preset when you create a project.
+
+```bash
+python3 .devconfig/devctl.py new-project my-oss/duo-app --team claude-codex
+```
+
+| `--team` | Tech Lead | Implementer | QA / Spec Controller |
+|---|---|---|---|
+| `standard` (default) | Antigravity | Claude Code | Codex |
+| `claude-codex` | Codex | Claude Code | Codex |
+| `antigravity-claude` | Antigravity | Claude Code | Antigravity |
+| `antigravity-codex` | Antigravity | Codex | Antigravity |
+| `antigravity-only` | Antigravity | Antigravity | Antigravity |
+| `claude-only` | Claude Code | Claude Code | Claude Code |
+| `codex-only` | Codex | Codex | Codex |
+
+Then check who fills each seat.
+
+```bash
+python3 .devconfig/devctl.py team show my-oss/duo-app
+```
+
+To change the team later, edit the project's `.tri-agent/team.json`. For changes that apply only to you, use `.local/team.local.json`, which Git ignores.
+
+The settings are a record of who does what. You start the agents, choose the models and open the sessions yourself. For custom teams, personal overrides and moving older projects, see [.devconfig/README.md](.devconfig/README.md#team-settings).
+
 ### What is in the repository
 
 ```text
@@ -107,7 +137,7 @@ The rules, templates and CLI messages are written in Japanese. Current agents ca
 
 New projects pick up the template change. Existing projects do not, so edit their `AGENTS.md` directly. If your skills are placed as copies, run `bootstrap` and `sync-skills` again.
 
-**Step 2 (optional): translate the rules themselves.** The contract tests look for Japanese phrases in the rules. A full translation therefore also means updating `test_pipeline_contract_v21.py`. Treat that as a critical change.
+**Step 2 (optional): translate the rules themselves.** The contract tests look for Japanese phrases in the rules. A full translation therefore also means updating `test_pipeline_contract_v21.py` and `test_pipeline_contract_v23.py`. Treat that as a critical change.
 
 ### Before you push: protect your email
 
@@ -154,7 +184,7 @@ The project recorded 2,803 passing host tests, plus runtime tests on a real devi
 python3 -B -m unittest discover -s .devconfig/tests -v
 ```
 
-The 84 contract tests run in isolated temporary directories without modifying this repository. CI runs them on Ubuntu, macOS and Windows.
+The contract tests run in isolated temporary directories without modifying this repository. CI runs them on Ubuntu, macOS and Windows.
 
 ### Limitations
 
@@ -182,7 +212,7 @@ AI エージェントは、全テストに合格しても間違っているこ�
 このワークスペースは、その教訓をもとに設計している。
 
 - **黙って誤ることを最悪の失敗とする。** 未定義や未対応の入力は、推測せず明示的なエラーで止める。
-- **作った本人は合格を出さない。** 設計審査、実装、検証を別のエージェントが担当する。
+- **作った本人は合格を出さない。** 設計審査、実装、検証を別々のセッションで行う。
 - **コードより先に境界を決める。** 通すもの、拒否するもの、既知の制限を Failure Matrix で固定する。
 
 ### 仕組み
@@ -193,9 +223,11 @@ AI エージェントは、全テストに合格しても間違っているこ�
 | Implementer | Claude Code | 設計を提案し、承認済みのテストに沿って実装する |
 | QA / Spec Controller | Codex | Failure Matrix の定義、テストの作成、独立レビュー |
 
-**表は既定の組み合わせを示しており、各席の担当は自由に入れ替えられる。** 重要な作業では、設計審査・実装・検証をそれぞれ別のエージェントが担う。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
+**表は既定の組み合わせを示しており、各席の担当は自由に入れ替えられる。** 1つのサービスが複数の席を担当してもよい。選び方は[チームを選ぶ](#チームを選ぶ)を参照。
 
-タスクごとに担当を変えるには、エージェントの呼び出し時にロールを指定する。指定がなければ既定の担当に従う。プロジェクト全体の既定値を変えるには、そのプロジェクトに生成された `AGENTS.md` のロール表を編集する。
+重要な作業では、設計審査・実装・検証を3つの別々のセッションで行い、独立レビューには必ず新しいセッションを使う。同じサービスは同じ見落としをしやすいので、できれば別のサービスに分ける。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
+
+タスクごとに担当を変えるには、エージェントの呼び出し時にロールを指定する。指定がなければ、エージェントはチーム設定から自分の席を調べる。同じサービスが複数の席を担当する場合や、担当する席がない場合は、どのロールを担うかをあなたに確認する。
 
 PM はあなた自身である。要件、重大な既知制限、共通ルール、最終受入れを決める。
 
@@ -238,6 +270,34 @@ PM はあなた自身である。要件、重大な既知制限、共通ルー�
 
 各プロジェクトは独立した Git リポジトリになり、初回コミットまで自動で作られる。作成前に、[push する前に](#push-する前にメールアドレスを保護する)の手順でコミット用のメールアドレスを設定しておく。
 
+### チームを選ぶ
+
+サービスは1つからでも始められる。プロジェクトの作成時に、プリセットを1つ選ぶ。
+
+```bash
+python3 .devconfig/devctl.py new-project my-oss/duo-app --team claude-codex
+```
+
+| `--team` | Tech Lead | Implementer | QA / Spec Controller |
+|---|---|---|---|
+| `standard`（既定） | Antigravity | Claude Code | Codex |
+| `claude-codex` | Codex | Claude Code | Codex |
+| `antigravity-claude` | Antigravity | Claude Code | Antigravity |
+| `antigravity-codex` | Antigravity | Codex | Antigravity |
+| `antigravity-only` | Antigravity | Antigravity | Antigravity |
+| `claude-only` | Claude Code | Claude Code | Claude Code |
+| `codex-only` | Codex | Codex | Codex |
+
+各席の実際の担当を確認する。
+
+```bash
+python3 .devconfig/devctl.py team show my-oss/duo-app
+```
+
+後から変えるには、プロジェクトの `.tri-agent/team.json` を編集する。自分だけの変更は、Git 管理外の `.local/team.local.json` に書く。
+
+この設定は、誰が何を担当するかの記録である。エージェントの起動、モデルの切り替え、セッションの管理は利用者が行う。自由な組み合わせ、個人設定、旧プロジェクトの移行は [.devconfig/README.md](.devconfig/README.md#チーム設定) を参照。
+
 ### リポジトリの構成
 
 ```text
@@ -272,7 +332,7 @@ shared/knowledge/    開発で得た知見（参考資料）
 
 テンプレートの変更は、新しく作るプロジェクトから反映される。既存のプロジェクトでは、その `AGENTS.md` を直接編集する。スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
-**手順2（任意）: ルール自体を翻訳する。** 契約テストは、ルールに含まれる日本語の語句を照合している。全訳する場合は、`test_pipeline_contract_v21.py` も更新する必要がある。重要の作業として扱うこと。
+**手順2（任意）: ルール自体を翻訳する。** 契約テストは、ルールに含まれる日本語の語句を照合している。全訳する場合は、`test_pipeline_contract_v21.py` と `test_pipeline_contract_v23.py` も更新する必要がある。重要の作業として扱うこと。
 
 ### push する前に：メールアドレスを保護する
 
@@ -319,7 +379,7 @@ Phase 5 では、これらを重要の手順に沿って2回に分けて修正�
 python3 -B -m unittest discover -s .devconfig/tests -v
 ```
 
-84件の契約テストは隔離された一時ディレクトリで実行され、このリポジトリ自体を変更しない。CI では Ubuntu、macOS、Windows で実行する。
+契約テストは隔離された一時ディレクトリで実行され、このリポジトリ自体を変更しない。CI では Ubuntu、macOS、Windows で実行する。
 
 ### 制限事項
 

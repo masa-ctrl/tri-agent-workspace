@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Team",
+  "description": "3席の担当。最上位は共有設定 .tri-agent/team.json、$defs/local は個人設定 .local/team.local.json の形式。重複キーと、整数以外の表記の version（1.0 など）は devctl.py が拒否する",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "roles"],
+  "properties": {
+    "version": { "$ref": "#/$defs/version" },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tech-lead", "implementer", "qa-spec-controller"],
+      "properties": {
+        "tech-lead": { "$ref": "#/$defs/seat" },
+        "implementer": { "$ref": "#/$defs/seat" },
+        "qa-spec-controller": { "$ref": "#/$defs/seat" }
+      }
+    }
+  },
+  "$defs": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "設定形式の版"
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["antigravity", "claude-code", "codex"],
+      "description": "席を担当するサービス"
+    },
+    "model": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "使用するモデルの記録。実在の確認や切り替えは行わない"
+    },
+    "prompt": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "ロールへの追加指示。共通規約とロール規約は上書きできない"
+    },
+    "seat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider"],
+      "properties": {
+        "provider": { "$ref": "#/$defs/provider" },
+        "model": { "$ref": "#/$defs/model" },
+        "prompt": { "$ref": "#/$defs/prompt" }
+      }
+    },
+    "localSeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "provider": { "$ref": "#/$defs/provider" },
+        "model": { "$ref": "#/$defs/model" },
+        "prompt": { "$ref": "#/$defs/prompt" }
+      }
+    },
+    "local": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "roles"],
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "tech-lead": { "$ref": "#/$defs/localSeat" },
+            "implementer": { "$ref": "#/$defs/localSeat" },
+            "qa-spec-controller": { "$ref": "#/$defs/localSeat" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-# .devconfig: rules, templates and the management CLI (v2.1)
+# .devconfig: rules, templates and the management CLI (v2.3)
 
 [English](#english) | [日本語](#日本語)
 
@@ -31,10 +31,119 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app        # check a project
 | `new-project <category>/<name>` | Create a project, including its own Git repository and first commit |
 | `sync-skills <project_path>` | Place the shared skills in one project |
 | `sync-skills --all` | Do the same for every project directly under `my-oss` and `experiments`. Projects in `external` are skipped, so name them individually |
+| `team show <project_path> [--assign ROLE=PROVIDER] [--json]` | Show who fills each seat, including personal overrides |
 | `doctor [<project_path>] [--json]` | Check one project, or the whole workspace if no path is given |
 
 All commands accept `--root <path>`. Exit codes are `0` for success, `1` for an error, and `1` or `2` for invalid arguments.
 CLI messages are in Japanese. For automation, use the exit code and the `ok` and `status` fields of `doctor --json`.
+
+### Team settings
+
+The three seats in every project are `tech-lead`, `implementer` and `qa-spec-controller`. Each seat is filled by `antigravity`, `claude-code` or `codex`, and one service can fill several seats.
+
+#### Create a project with a team
+
+`--team` picks a preset and can be given only once. `--assign` changes one seat and can be repeated for different seats. With `custom`, assign all three.
+
+```bash
+# Preset (standard if omitted)
+python3 .devconfig/devctl.py new-project my-oss/preset-app --team claude-codex
+
+# Preset with one seat changed
+python3 .devconfig/devctl.py new-project my-oss/review-app --team claude-only --assign qa-spec-controller=codex
+
+# Any combination
+python3 .devconfig/devctl.py new-project my-oss/custom-app --team custom \
+  --assign tech-lead=codex --assign implementer=antigravity --assign qa-spec-controller=claude-code
+```
+
+| Preset | `tech-lead` | `implementer` | `qa-spec-controller` |
+|---|---|---|---|
+| `standard` | `antigravity` | `claude-code` | `codex` |
+| `claude-codex` | `codex` | `claude-code` | `codex` |
+| `antigravity-claude` | `antigravity` | `claude-code` | `antigravity` |
+| `antigravity-codex` | `antigravity` | `codex` | `antigravity` |
+| `antigravity-only` | `antigravity` | `antigravity` | `antigravity` |
+| `claude-only` | `claude-code` | `claude-code` | `claude-code` |
+| `codex-only` | `codex` | `codex` | `codex` |
+
+The first commit always includes `.gitignore`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.tri-agent/team.json` and the three role files, even if your personal Git excludes match them. Other generated files follow your personal excludes.
+
+`new-project` prepares the files in a temporary directory inside the category, moves them to the final path, then adds `LICENSE` and makes the first commit there. The copyright holder in `LICENSE` is the `--author` value, or else the Git `user.name` in effect at the final path, or `Project Contributors` if neither is set. If something else appears at that path first, even an empty directory, the command fails and leaves it untouched. Do not move or edit the category or the new project from another process until the command finishes. If the command is killed, a `.devctl-*` directory may remain. Before deleting it, make sure no `new-project` is running, check that its contents and timestamp match the interrupted run, and delete only that directory.
+
+#### Change the team for everyone
+
+Edit `.tri-agent/team.json` in the project. It is tracked by Git and always lists all three seats.
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "tech-lead": { "provider": "antigravity" },
+    "implementer": { "provider": "claude-code" },
+    "qa-spec-controller": { "provider": "codex" }
+  }
+}
+```
+
+#### Change it only for yourself
+
+Create `.local/team.local.json` in the project and write only what differs. Git ignores this file.
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "implementer": { "provider": "codex", "prompt": "Explain each change briefly." }
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `provider` | The service that fills the seat |
+| `model` (optional) | A note of the model to use. It is not verified, and you switch models yourself |
+| `prompt` (optional) | Extra instructions for the seat. They cannot override the project rules or the neutrality of independent reviews. Do not put secrets here |
+
+#### Check the team
+
+`team show` never changes files. `--assign` here applies only to that one display.
+
+```bash
+python3 .devconfig/devctl.py team show my-oss/preset-app
+python3 .devconfig/devctl.py team show my-oss/preset-app --assign implementer=codex
+python3 .devconfig/devctl.py team show my-oss/preset-app --json
+```
+
+Precedence is `--assign`, then `.local/team.local.json`, then `.tri-agent/team.json`. When a higher level changes the `provider`, the lower-level `model` is dropped because it belongs to the other service. The `prompt` stays until it is overridden. An invalid file is always an error, even if a higher level would hide it.
+
+#### Limits of the settings
+
+The settings do not start agents, choose models or track sessions. Start each seat in its own session and name its role, especially when one service fills several seats. Always use a new session for an independent review.
+
+#### Moving an older project
+
+A project created before v2.2 has no `.tri-agent/`. It keeps working, nothing is migrated automatically, and `doctor` only shows a warning. Until you migrate, the role table in its `AGENTS.md` is authoritative, and the `standard` team that `team show` prints is only a reference.
+
+Follow these steps to migrate by hand.
+
+1. Commit the project, so that you can go back.
+2. Create a reference project with the team you want, for example `new-project experiments/team-reference --team claude-codex`.
+3. Copy its `.tri-agent/` directory into the older project.
+4. Move your own role-specific rules from `GEMINI.md`, `CLAUDE.md` and `AGENTS.md` into the matching files in `.tri-agent/roles/`. Set the naming rules and skill level in `implementer.md`, and the project name in each heading.
+5. Replace the contents of `CLAUDE.md` and `GEMINI.md` with the neutral versions from the reference project, and correct the project name.
+6. In `AGENTS.md`, replace the introduction and the roles section with those from the reference project. Keep your other rules.
+7. Check the older `.gitignore`. It must ignore `.local/`, `.agents/skills`, `.claude/skills` and `.codex/skills`. Remove any rule that ignores `.tri-agent/` or the files in the next step. If there is no `.gitignore`, copy the one from the reference project.
+8. From the root of the older project, stage the eight required files by name.
+
+   ```bash
+   git add -f -- .gitignore AGENTS.md CLAUDE.md GEMINI.md .tri-agent/team.json \
+     .tri-agent/roles/tech-lead.md .tri-agent/roles/implementer.md .tri-agent/roles/qa-spec-controller.md
+   ```
+
+   `-f` stages them even if your personal Git excludes match, so you can leave your personal settings as they are. Do not use `git add -f .`, which would also stage `.local/` and the shared skills.
+9. Run `team show` and `doctor` from `<WORKSPACE_ROOT>`. `doctor` reports an error for each required file that is missing from the Git index.
+10. Review `git diff --cached` and commit. The reference project can then be deleted.
 
 ### How skills are placed
 
@@ -91,16 +200,124 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app
 
 | ロール | 既定の担当 | 責務 | 固有の規約 |
 |---|---|---|---|
-| Tech Lead | Antigravity | 承認審査、タスク分配、成果物の検査 | `GEMINI.md` |
-| Implementer | Claude Code | 設計提案と実装 | `CLAUDE.md` |
-| QA / Spec Controller | Codex | Failure Matrix、テスト、独立レビュー | `qa-spec-controller` スキル |
+| Tech Lead | Antigravity | 承認審査、タスク分配、成果物の検査 | `.tri-agent/roles/tech-lead.md` |
+| Implementer | Claude Code | 設計提案と実装 | `.tri-agent/roles/implementer.md` |
+| QA / Spec Controller | Codex | Failure Matrix、テスト、独立レビュー | `.tri-agent/roles/qa-spec-controller.md` と `qa-spec-controller` スキル |
 
-表の担当は自由に入れ替えられる。呼び出し時に指定したロールを優先し、指定がなければプロジェクトの既定の担当に従う。既定の担当を変えるには、プロジェクトに生成された `AGENTS.md` のロール表を編集する。共有スキルは `.agents/skills/` と `.claude/skills/` の両方に同期される。
+表の担当は自由に入れ替えられる。変え方は[チーム設定](#チーム設定)を参照。呼び出し時に指定したロールを優先し、指定がなければチーム設定に従う。共有スキルは `.agents/skills/` と `.claude/skills/` の両方に同期される。
 
-重要な作業では、設計審査・実装・検証をそれぞれ別のエージェントが担う。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
+重要な作業では、設計審査・実装・検証を別々のセッションで行い、独立レビューには必ず新しいセッションを使う。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
 
-全員に共通する規約は `AGENTS.md` に置く。`CLAUDE.md` は `@AGENTS.md` でこれを読み込む。
+全員に共通する規約は `AGENTS.md` に置く。`CLAUDE.md` と `GEMINI.md` は、共通規約とロール規約へ案内する中立な入口である。`CLAUDE.md` は `@AGENTS.md` で共通規約を読み込む。
 承認済み要件の範囲内の設計とテストは Tech Lead が審査する。要件の変更、共通ルールの改定、最終受入れなどは PM（人間）が決める。
+
+### チーム設定
+
+どのプロジェクトにも `tech-lead`、`implementer`、`qa-spec-controller` の3席がある。各席は `antigravity`、`claude-code`、`codex` のどれかが担当し、1つのサービスが複数の席を担当してもよい。
+
+#### 新規プロジェクトで選ぶ
+
+`--team` でプリセットを1つ選ぶ。指定できるのは1回だけである。`--assign` は1席の担当を変え、席を変えて繰り返し指定できる。`custom` では3席すべてを指定する。
+
+```bash
+# プリセットを使う（省略時は standard）
+python3 .devconfig/devctl.py new-project my-oss/preset-app --team claude-codex
+
+# プリセットの1席だけを変える
+python3 .devconfig/devctl.py new-project my-oss/review-app --team claude-only --assign qa-spec-controller=codex
+
+# 自由に組み合わせる
+python3 .devconfig/devctl.py new-project my-oss/custom-app --team custom \
+  --assign tech-lead=codex --assign implementer=antigravity --assign qa-spec-controller=claude-code
+```
+
+| プリセット | `tech-lead` | `implementer` | `qa-spec-controller` |
+|---|---|---|---|
+| `standard` | `antigravity` | `claude-code` | `codex` |
+| `claude-codex` | `codex` | `claude-code` | `codex` |
+| `antigravity-claude` | `antigravity` | `claude-code` | `antigravity` |
+| `antigravity-codex` | `antigravity` | `codex` | `antigravity` |
+| `antigravity-only` | `antigravity` | `antigravity` | `antigravity` |
+| `claude-only` | `claude-code` | `claude-code` | `claude-code` |
+| `codex-only` | `codex` | `codex` | `codex` |
+
+初回コミットには、`.gitignore`、`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.tri-agent/team.json`、3つのロール規約が必ず入る。個人の Git 除外設定に一致しても登録される。ほかの生成ファイルには、個人の除外設定がそのまま適用される。
+
+`new-project` は、カテゴリ内の一時ディレクトリでファイルを用意し、作成先へ移してから `LICENSE` を加えて初回コミットを行う。`LICENSE` の著作権者には `--author` の値を使い、指定がなければ作成先で有効な Git の `user.name`、それもなければ `Project Contributors` を使う。先に作成先へ別のものが置かれると、空のディレクトリでも上書きせずに失敗する。コマンドが終わるまで、カテゴリと作成先を別のプロセスで移動や編集をしない。強制終了すると `.devctl-*` が残ることがある。削除する前に、実行中の `new-project` がないことと、中身と更新日時が中断した実行のものであることを確かめ、そのディレクトリだけを削除する。
+
+#### 後から変える
+
+全員の担当を変えるには、プロジェクトの `.tri-agent/team.json` を編集する。Git で管理し、常に3席すべてを書く。
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "tech-lead": { "provider": "antigravity" },
+    "implementer": { "provider": "claude-code" },
+    "qa-spec-controller": { "provider": "codex" }
+  }
+}
+```
+
+自分だけの変更は、プロジェクトに `.local/team.local.json` を作り、違う項目だけを書く。このファイルは Git 管理外である。
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "implementer": { "provider": "codex", "prompt": "変更点を短く説明する" }
+  }
+}
+```
+
+| 項目 | 意味 |
+|---|---|
+| `provider` | 席を担当するサービス |
+| `model`（任意） | 使用するモデルの記録。実在するかは確認しない。切り替えは利用者が行う |
+| `prompt`（任意） | その席への追加指示。プロジェクトの規約や、独立レビューの中立性は上書きできない。認証情報を書かない |
+
+#### 実際の担当を確認する
+
+`team show` はファイルを変更しない。ここでの `--assign` は、その回の表示にだけ反映される。
+
+```bash
+python3 .devconfig/devctl.py team show my-oss/preset-app
+python3 .devconfig/devctl.py team show my-oss/preset-app --assign implementer=codex
+python3 .devconfig/devctl.py team show my-oss/preset-app --json
+```
+
+- 優先順位は、`--assign`、`.local/team.local.json`、`.tri-agent/team.json` の順である。
+- 上位の設定で `provider` が変わると、下位の `model` は別のサービスのものなので外れる。`prompt` は上書きされるまで残る。
+- 不正なファイルは、上位の設定で隠れる場合でも必ずエラーにする。
+
+#### 制限
+
+この設定は、エージェントの起動、モデルの選択、セッションの追跡を行わない。席ごとに別のセッションを開き、ロールを明示して依頼する。1つのサービスが複数の席を担当する場合は、特に注意する。
+
+#### 旧プロジェクトを移行する
+
+v2.2 より前に作ったプロジェクトには `.tri-agent/` がない。そのままでも使え、自動では移行されない。`doctor` は警告だけを表示する。移行するまでは `AGENTS.md` にあるロールの表が正本であり、`team show` が表示する `standard` は参考値である。
+
+移行は次の手順で、手動で行う。
+
+1. いつでも戻せるように、プロジェクトの変更をコミットしておく。
+2. 使いたい構成で参照用のプロジェクトを作る。たとえば `new-project experiments/team-reference --team claude-codex` を実行する。
+3. 参照用の `.tri-agent/` を、旧プロジェクトにコピーする。
+4. `GEMINI.md`、`CLAUDE.md`、`AGENTS.md` に独自に書いたロール固有の規約を、`.tri-agent/roles/` の該当するファイルに移す。`implementer.md` の命名規約とスキルレベル、各ファイルの見出しのプロジェクト名も直す。
+5. `CLAUDE.md` と `GEMINI.md` を参照用の中立な内容に置き換え、プロジェクト名を直す。
+6. `AGENTS.md` の冒頭と「ロール」の節を、参照用のものに置き換える。ほかの独自の規約は残す。
+7. 旧 `.gitignore` を確認する。`.local/`、`.agents/skills`、`.claude/skills`、`.codex/skills` を除外する規則が必要である。`.tri-agent/` や次の手順のファイルを除外する規則があれば削除する。`.gitignore` がなければ、参照用のものをコピーする。
+8. 旧プロジェクトのルートで、必須の8ファイルを名指しでステージする。
+
+   ```bash
+   git add -f -- .gitignore AGENTS.md CLAUDE.md GEMINI.md .tri-agent/team.json \
+     .tri-agent/roles/tech-lead.md .tri-agent/roles/implementer.md .tri-agent/roles/qa-spec-controller.md
+   ```
+
+   `-f` を付けると、個人の Git 除外設定に一致するファイルもステージされる。個人設定を変える必要はない。`git add -f .` は `.local/` や共有スキルまでステージするので使わない。
+9. `<WORKSPACE_ROOT>` で `team show` と `doctor` を実行する。必須ファイルが Git のインデックスになければ、`doctor` がファイルごとにエラーを出す。
+10. `git diff --cached` で差分を見直し、コミットする。参照用のプロジェクトは削除してよい。
 
 ### 作業の3段階
 
@@ -121,7 +338,7 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app
 作るものが決まっていれば、`new-project` を実行する。オプションを省略した項目は対話で入力する。
 
 ```bash
-python3 .devconfig/devctl.py new-project my-oss/demo-app \
+python3 .devconfig/devctl.py new-project my-oss/task-app \
   --non-interactive \
   --description "タスク管理アプリ" \
   --tech-stack "TypeScript, React" \
@@ -158,7 +375,7 @@ python3 .devconfig/devctl.py new-project my-oss/demo-app \
 ドラフトは提案であり、そのままでは共通ルールにならない。
 
 1. PM がドラフトを読み、提案ごとに採否を決める
-2. 採用した提案を、`AGENTS.md.template`、`CLAUDE.md.template`、`GEMINI.md.template`、または `shared/skills/` に反映する
+2. 採用した提案を、`AGENTS.md.template`（共通規約）、`templates/roles/`（ロール固有の規約）、または `shared/skills/` に反映する
 3. テストと `doctor` を実行する
 4. 変更をコミットする
 
@@ -174,6 +391,7 @@ python3 .devconfig/devctl.py new-project my-oss/demo-app \
 | `sync-skills <project_path>` | 共有スキルを1つのプロジェクトに配置する |
 | `sync-skills --all` | `my-oss` と `experiments` 直下のプロジェクトに配置する。`external` は対象外なので、個別に指定する |
 | `bootstrap` | ルートの共通ルール、スキル、標準ディレクトリを整備する |
+| `team show <project_path> [--assign ROLE=PROVIDER] [--json]` | 個人設定も反映した3席の担当を表示する |
 | `doctor [<project_path>] [--json]` | プロジェクト、または省略時はワークスペース全体を検査する |
 
 終了コードは、成功が `0`、エラーが `1`、引数の誤りが `1` または `2` である。
@@ -202,9 +420,10 @@ python3 .devconfig/devctl.py new-project my-oss/demo-app \
 |---|---|---|
 | 共有スキル | 共有元が0件。配布先、スキル、`SKILL.md` の欠落。独自のリンク | 共有元と異なるコピー、旧構成の一括リンク |
 | 設定（プロジェクト指定時のみ） | - | `.claude/settings.json`、`.codex/config.toml` の欠落 |
-| Git（プロジェクト指定時のみ） | スキルの配布先と `.local/` が追跡されている、または ignore から漏れている | - |
+| Git（プロジェクト指定時のみ） | スキルの配布先と `.local/` が追跡されている、または ignore から漏れている。新形式で必須の8ファイルがインデックスにない | - |
 | リンク | 切れたリンク、走査できないディレクトリ | 絶対パスのリンク |
 | ルール | 必須ファイルや `@AGENTS.md` の参照の欠落 | - |
+| チーム（プロジェクト指定時のみ） | `.tri-agent/` 内のファイルの欠落、空のロール規約、共有設定や個人設定の不正、リンクの使用 | 旧形式のプロジェクト |
 | 共通資材（ワークスペースのみ） | 固定ホームパス、引き継ぎ用スキーマの不備 | - |
 
 コピーとの差には、余分なファイルも含む。`doctor` は検査だけを行い、修復しない。
@@ -216,12 +435,13 @@ python3 .devconfig/devctl.py new-project my-oss/demo-app \
 ```text
 .devconfig/
 ├── devctl.py            # 管理 CLI の本体
+├── lib/                 # 管理 CLI の内部モジュール（チーム設定）
 ├── new-project.sh       # POSIX 用ラッパー
 ├── new-project.ps1      # Windows PowerShell 用ラッパー
 ├── global-rules.md      # ワークスペース共通ルール
 ├── docs/specifications/ # 承認済みの Failure Matrix
-├── schemas/             # 引き継ぎ報告の JSON Schema
-├── templates/           # 新規プロジェクトのテンプレート
+├── schemas/             # 引き継ぎ報告とチーム設定の JSON Schema
+├── templates/           # 新規プロジェクトのテンプレート（roles/ はロール固有の規約）
 └── tests/               # devctl と規約文書の契約テスト
 ```
 

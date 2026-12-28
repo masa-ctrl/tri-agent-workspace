@@ -441,8 +441,11 @@ class Workspace(unittest.TestCase):
         self.assertRegex(agents, r"(?i)承認|approv")
         self.assertRegex(agents, r"(?i)Tech Lead|テックリード")
         self.assertRegex(agents, r"(?i)PM|ユーザー|人間|human")
-        self.assertRegex(gemini, r"(?i)Tech Lead|テックリード")
-        self.assertRegex(gemini, r"(?i)承認|審査|統括|分配|指揮|ゲートキーパー|approv|review|orchestrat")
+        self.assertIn("AGENTS.md", gemini)
+        lead = self.project / ".tri-agent/roles/tech-lead.md"
+        self.assertTrue(lead.is_file(), lead)
+        self.assertRegex(read(lead), r"(?i)Tech Lead|テックリード")
+        self.assertRegex(read(lead), r"(?i)承認|審査|統括|分配|指揮|ゲートキーパー|approv|review|orchestrat")
         self.assertTrue(read(self.project / "docs" / "STATUS.md").strip())
 
     def check_bootstrap(self, mode):
