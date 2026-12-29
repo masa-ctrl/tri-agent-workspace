@@ -133,22 +133,19 @@ The root `.gitignore` is an allowlist: **anything new at the root is ignored unt
 
 See [.devconfig/README.md](.devconfig/README.md) for all commands and [shared/knowledge/INDEX.md](shared/knowledge/INDEX.md) for the lessons learned.
 
-### Using it in English
+### Output language
 
-The rules, templates and CLI messages are written in Japanese. Current agents can follow them as they are, so in most cases you only need to change the output language.
+CLI messages are in English, and so are the rules, templates and skills. The CLI has no language setting. Agents also respond in English by default, but you can change that for each project.
 
-**Step 1: switch the output language.** Edit these lines, then run the contract tests.
+**For one project (simplest).** To have agents respond in another language, such as Japanese, edit the "Language policy" section of that project's `AGENTS.md`. The shared skills follow it too.
 
-| File | Replace | With |
-|---|---|---|
-| `.devconfig/templates/AGENTS.md.template` | `- 応答、説明、報告書は日本語で書く。` | `- Write responses, explanations and reports in English.` |
-| `.devconfig/templates/AGENTS.md.template` | `- コードコメントは、技術用語を英語、説明を日本語で書く。` | `- Write code comments in English.` |
-| `shared/skills/record-learning/SKILL.md` | `- Write entries in Japanese` | `- Write entries in English` |
-| `shared/skills/phase-retrospective/SKILL.md` | `- **振り返りは日本語で**: 全エージェント共通` | `- **Write retrospectives in English**: applies to all agents` |
+```markdown
+- Write responses, explanations and reports in Japanese.
+```
 
-New projects pick up the template change. Existing projects do not, so edit their `AGENTS.md` directly. If your skills are placed as copies, run `bootstrap` and `sync-skills` again.
+**For every new project.** Edit the same section in `.devconfig/templates/AGENTS.md.template`, and the lines about language in `shared/skills/*/SKILL.md`. The contract tests require English defaults here (`FM-165` and `FM-166` in `test_pipeline_contract_v25.py`), so update the Failure Matrix and the tests together with the text. Treat that as a critical change.
 
-**Step 2 (optional): translate the rules themselves.** The contract tests look for Japanese phrases in the rules. A full translation therefore also means updating `test_pipeline_contract_v21.py`, `test_pipeline_contract_v23.py` and `test_pipeline_contract_v24.py`. Treat that as a critical change.
+Template changes reach only new projects. If your skills are placed as copies, run `bootstrap` and `sync-skills` again.
 
 ### Before you push: protect your email
 
@@ -199,7 +196,7 @@ The contract tests run in isolated temporary directories without modifying this 
 
 ### Limitations
 
-- CLI messages and rules are in Japanese. For automation, use exit codes and `doctor --json`.
+- CLI messages are in English only, and their wording can change. For automation, use exit codes and `doctor --json`.
 - Agent CLI options change over time. Check `--help` before relying on the commands in the skills.
 - The rules guide agents but do not sandbox them. Always inspect the diff.
 
@@ -339,22 +336,19 @@ shared/knowledge/    開発で得た知見（参考資料）
 
 全コマンドの説明は [.devconfig/README.md](.devconfig/README.md)、知見の一覧は [shared/knowledge/INDEX.md](shared/knowledge/INDEX.md) にある。
 
-### 英語で運用する
+### 出力言語を変える
 
-ルール、テンプレート、CLI のメッセージは日本語で書かれている。現在のエージェントはそのまま読めるので、多くの場合は出力言語を変えるだけでよい。
+CLI のメッセージ、ルール、テンプレート、スキルは英語で書かれている。CLI に言語を切り替える設定はない。エージェントの応答も既定では英語だが、プロジェクトごとに変えられる。
 
-**手順1: 出力言語を切り替える。** 次の行を書き換え、契約テストを実行する。
+**1つのプロジェクトだけを変える（最も簡単）。** 日本語など別の言語で応答させるには、そのプロジェクトの `AGENTS.md` にある「Language policy」の節を編集する。共有スキルもこの指定に従う。
 
-| ファイル | 変更前 | 変更後 |
-|---|---|---|
-| `.devconfig/templates/AGENTS.md.template` | `- 応答、説明、報告書は日本語で書く。` | `- Write responses, explanations and reports in English.` |
-| `.devconfig/templates/AGENTS.md.template` | `- コードコメントは、技術用語を英語、説明を日本語で書く。` | `- Write code comments in English.` |
-| `shared/skills/record-learning/SKILL.md` | `- Write entries in Japanese` | `- Write entries in English` |
-| `shared/skills/phase-retrospective/SKILL.md` | `- **振り返りは日本語で**: 全エージェント共通` | `- **Write retrospectives in English**: applies to all agents` |
+```markdown
+- Write responses, explanations and reports in Japanese.
+```
 
-テンプレートの変更は、新しく作るプロジェクトから反映される。既存のプロジェクトでは、その `AGENTS.md` を直接編集する。スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
+**新しく作るすべてのプロジェクトを変える。** `.devconfig/templates/AGENTS.md.template` の同じ節と、`shared/skills/*/SKILL.md` の言語に関する行を編集する。契約テストは、ここの既定が英語であることを求める（`test_pipeline_contract_v25.py` の `FM-165` と `FM-166`）。そのため、文面と合わせて Failure Matrix とテストも更新する。重要の作業として扱うこと。
 
-**手順2（任意）: ルール自体を翻訳する。** 契約テストは、ルールに含まれる日本語の語句を照合している。全訳する場合は、`test_pipeline_contract_v21.py`、`test_pipeline_contract_v23.py`、`test_pipeline_contract_v24.py` も更新する必要がある。重要の作業として扱うこと。
+テンプレートの変更は、新しく作るプロジェクトだけに反映される。スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
 ### push する前に：メールアドレスを保護する
 
@@ -405,7 +399,7 @@ python3 -B -m unittest discover -s .devconfig/tests -v
 
 ### 制限事項
 
-- CLI のメッセージとルールは日本語である。自動化には終了コードと `doctor --json` を使う。
+- CLI のメッセージは英語だけで、文言は変わることがある。自動化には終了コードと `doctor --json` を使う。
 - エージェントの CLI オプションは変わることがある。スキルにあるコマンドは、`--help` で確認してから使う。
 - ルールはエージェントへの指示であり、動作を強制的に制限するものではない。必ず差分を確認する。
 

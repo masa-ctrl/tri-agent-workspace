@@ -1,179 +1,186 @@
-# マルチエージェント AI 駆動開発の実践ガイド（v2.3）
+# A practical guide to multi-agent AI-driven development (v2.5)
 
-## はじめに
+## Introduction
 
-本書は、3つの席に分かれた AI エージェントと人間が協調して開発するための実践ガイドである。
-基本となるルールは、CUDA のコードを Apple Silicon の Metal で動かすトランスパイラ `cuda2metal` の開発から得られた。v2 では、その運用で見つかった課題をもとに、規約の配置、承認権限、引き継ぎの形式を見直した。
+This is a practical guide for people and AI agents, split across three seats, who develop software together.
+The basic rules come from building `cuda2metal`, a transpiler that runs CUDA code on Metal on Apple Silicon. v2 revised where the rules live, who approves what and how handoffs are written, based on problems found in that work.
 
-規約の正本は `AGENTS.md` と `.tri-agent/roles/` であり、本書はその背景と理由を説明する。
+The authoritative rules are `AGENTS.md` and `.tri-agent/roles/`. This guide explains the background and the reasons.
 
 ---
 
-## 1. チーム体制
+## 1. The team
 
-| ロール | 標準構成（`standard`）の担当 | 役割 |
+| Role | Filled by (in the `standard` setup) | Job |
 |---|---|---|
-| PM | 人間 | 要件と、重要な変更を決める |
-| Tech Lead | Antigravity | 設計と成果物を審査し、進行を統括する |
-| Implementer | Claude Code | 承認された設計とテストに沿って実装する |
-| QA / Spec Controller | Codex | 実装前に仕様の境界を定め、テストとして固定する |
+| PM | A human | Decides the requirements and the important changes |
+| Tech Lead | Antigravity | Reviews designs and deliverables, and runs the process |
+| Implementer | Claude Code | Implements according to the approved design and tests |
+| QA / Spec Controller | Codex | Sets the boundaries of the specification before implementation and fixes them as tests |
 
-PM 以外の3席の担当は、`.tri-agent/team.json` で自由に変えられる。実際の担当は、管理 CLI の `team show` で確認する。
-1つのサービスが複数の席を担当してもよい。その場合も、席ごとにセッションを分ける。
+You can freely change who fills the three seats other than the PM in `.tri-agent/team.json`. Use `team show` in the management CLI to see the actual assignment.
+One service may fill several seats. Even then, use a separate session for each seat.
 
-QA / Spec Controller は、完成したコードを後から確認するだけの役割ではない。何を通し、何を拒否するかを実装前に決める。
-
----
-
-## 2. v2 で変わったこと
-
-| v1 の課題 | v2 の対応 |
-|---|---|
-| `AGENTS.md` が特定ロール向けで、他のエージェントの役割と衝突した | 全員共通の憲法とし、ロール固有の規約を `CLAUDE.md`、`GEMINI.md`、スキルに分けた |
-| 承認者が「ユーザー」と「Tech Lead」で混在した | 通常の設計は Tech Lead、要件や共通ルールの変更は PM という二層にした |
-| テストを絶対視すると、誤ったテストにも従ってしまう | 要件、Failure Matrix、テスト、実装の順に優先順位を定めた |
-| 引き継ぎ報告が残らないことがあった | JSON Schema で必須項目を定め、CLI の出力形式として強制できるようにした |
-| 非対話で呼び出すと、承認待ちの文章を出して終了した | 設計と実行を2回の呼び出しに分けた |
-| `CLAUDE.md` に書いたフェーズが古くなった | 進捗を `docs/STATUS.md` に分離した |
-| 絶対パスのリンクと OS 固有のコマンドに依存した | `devctl.py` で相対リンクを作り、使えない環境ではコピーに切り替えるようにした |
-
-### v2.1 で変わったこと
-
-`cuda2metal` では全テストが通っていたのに、引数の順序を変えるだけで誤った結果を返す欠陥が残っていた。3ロールとも同じ標準例しか試さず、テストの空白を共有していたことが原因である。
-
-| v2 の課題 | v2.1 の対応 |
-|---|---|
-| 全員が標準例だけを試し、誤った結果を見逃した | 誤った結果を黙って返すことを最悪の失敗と定め、承認前と最終検証の2回、反例を試す |
-| テストにない境界を、実装者が裁量で通した | 既定で Reject とし、`open_questions` が閉じるまで完了にしない |
-| 小さな修正にも全手順を求めていた | 作業を軽微、通常、重要の3段階に分けた |
-| 代理が自分で修正し、そのまま合格にできた | 重要の作業では3席を分離し、代理の実装と直接修正を禁止した |
-| 完了報告が楽観的になりやすかった | 未検証の項目、退けた重大な指摘、判定原文のパスを必ず報告する |
-
-### v2.2 と v2.3 で変わったこと
-
-| v2.1 の課題 | 対応 |
-|---|---|
-| ロールの規約がサービス別のファイルにあり、担当を替えると別のロールの規約を読んでしまう | v2.2 で規約を `.tri-agent/roles/` に移し、`CLAUDE.md` と `GEMINI.md` を中立な入口にした |
-| 3つのサービスをすべて使うことが前提だった | v2.3 で `.tri-agent/team.json` を設け、1社や2社の構成も選べるようにした |
-| 個人の都合で担当を変えると、共有の規約まで変わってしまう | 個人設定を `.local/team.local.json` に分け、違う項目だけを書けるようにした |
-
-同じサービスに複数の席を任せると、同じ見落としをしやすい。セッションを分けても、この弱点は残る。重要の作業では、できれば別のサービスに分け、反例の確認を省かない。
+The QA / Spec Controller does more than check finished code. It decides what to accept and what to reject before implementation.
 
 ---
 
-## 3. 作業の3段階
+## 2. What changed since v1
 
-| 段階 | 目安 | 引き継ぎ |
+| Problem in v1 | Answer in v2 |
+|---|---|
+| `AGENTS.md` was written for one role and clashed with the roles of the other agents | It became a constitution for everyone, and role-specific rules moved to `CLAUDE.md`, `GEMINI.md` and skills |
+| The approver was sometimes "the user" and sometimes "the Tech Lead" | Two tiers: the Tech Lead approves ordinary designs, and the PM approves changes to requirements and common rules |
+| Treating tests as absolute meant obeying wrong tests too | An order of precedence: requirements, Failure Matrix, tests, implementation |
+| Handoff reports were sometimes not kept | A JSON Schema defines the required fields, and the CLIs can enforce it as their output format |
+| Non-interactive calls printed a request for approval and exited | Design and execution became two separate calls |
+| The phase written in `CLAUDE.md` went out of date | Progress moved to `docs/STATUS.md` |
+| It depended on absolute links and OS-specific commands | `devctl.py` creates relative links and falls back to copies where links are unavailable |
+
+### What changed in v2.1
+
+In `cuda2metal`, every test passed, yet a defect remained: changing only the order of the arguments returned a wrong result. All three roles had tried only the same standard example, so they shared the same gap in the tests.
+
+| Problem in v2 | Answer in v2.1 |
+|---|---|
+| Everyone tried only the standard example and missed a wrong result | Silently returning a wrong result became the worst failure, and counterexamples are tried twice: before approval and in the final verification |
+| The implementer let boundaries that no test covered pass at their own discretion | Reject by default, and the work is not complete until `open_questions` are closed |
+| Small fixes also required every step | Work was split into three levels: light, standard and critical |
+| The Tech Lead could fix the code and then pass it | For critical work the three seats are separated, and the Tech Lead may neither implement nor fix directly |
+| Completion reports tended to be optimistic | Reports must state the unverified items, the major findings that were dismissed, and the path of the original verdict |
+
+### What changed in v2.2 and v2.3
+
+| Problem in v2.1 | Answer |
+|---|---|
+| Role rules lived in service-specific files, so changing who fills a seat meant reading another role's rules | v2.2 moved the rules to `.tri-agent/roles/` and made `CLAUDE.md` and `GEMINI.md` neutral entry points |
+| It assumed that you use all three services | v2.3 added `.tri-agent/team.json`, so you can choose a setup with one or two services |
+| Changing a seat for personal reasons also changed the shared rules | Personal settings moved to `.local/team.local.json`, where you write only what differs |
+
+If one service fills several seats, it tends to miss the same things. Separate sessions do not remove this weakness. For critical work, use different services where you can, and do not skip the counterexample checks.
+
+### What changed in v2.4 and v2.5
+
+| Problem | Answer |
+|---|---|
+| You could not see what an agent was doing until it finished | v2.4 added `devctl.py run` and `devctl.py watch`, which record a run and show it in another terminal |
+| The CLI, rules and skills were written in Japanese, so other users had to translate them first | v2.5 made English the only built-in language. To change the output language of a project, edit its `AGENTS.md` |
+
+---
+
+## 3. Three work levels
+
+| Level | Guide | Handoff |
 |---|---|---|
-| 軽微 | 挙動、契約、合否の基準を変えない | 差分の報告 |
-| 通常 | 影響が局所的で、元に戻せる | 変更内容とテスト結果の報告 |
-| 重要 | 新機能、公開契約の変更、誤った結果を黙って返す恐れ | 引き継ぎ JSON が必須（重要のみ） |
+| Light | Changes none of the behavior, the contracts or the pass criteria | A report of the diff |
+| Standard | The impact is local and the change is reversible | A report of the changes and the test results |
+| Critical | A new feature, a change to a public contract, or a risk of silently returning wrong results | The handoff JSON is required (critical only) |
 
-**理由**: すべての作業に同じ手順を求めると、小さな修正では負担が大きく、形だけの確認になりやすい。危険な変更に手間を集中させる。
+**Why**: Asking for the same steps everywhere is a burden on small fixes, and the checks tend to become a formality. Spend the effort on dangerous changes.
 
-行数が少なくても、計算結果に影響するなら重要とする。迷ったら高い段階を選び、途中と完了時に実際の差分で判定し直す。
-
----
-
-## 4. 5つのゴールデンルール
-
-「とりあえず動くコードを書き、後から原因不明の不具合で破綻する」ことを防ぐためのルールである。
-
-### Rule 1: Approval は設計の事前デバッグである
-
-通常と重要の作業では、Implementer がコードを書く前に採用アプローチ、却下案、未決事項、変更予定ファイルを示し、Tech Lead の承認を得る。
-
-**理由**: 方針を言葉にすると、コードを書く前に矛盾が見つかる。`cuda2metal` では、`metal-cpp` のマクロ重複によるリンクエラーをこの段階で予測し、純粋な C++ のブリッジを挟む設計に変更できた。
-
-### Rule 2: 実装前に Failure Matrix を固定する
-
-QA / Spec Controller は、成功させる入力、拒否する入力、既知制限として受け入れる入力を表にし、Tech Lead の承認を得る。各ケースには `FM-001` 形式の ID を付ける。
-Tech Lead は承認の前に、自分でも反例を考えて補う。承認した Matrix は `docs/specifications/` に置き、Git で管理する。
-
-**理由**: AI は、曖昧な点を都合よく補って進めることがある。境界を先に決めれば、過剰な実装と、未対応の入力を黙って通す不具合の両方を防げる。ID があれば、要件からテスト、報告まで追跡できる。
-
-### Rule 3: テストコードはエージェント間の共通言語である
-
-期待する例外の種類だけでなく、エラー文言や終了コードもテストに書く。Implementer には、そのファイルを直接読ませる。
-
-**理由**: 自然言語の指示は解釈がずれるが、実行できる仕様は合否がはっきりする。
-
-ただし、テストも間違うことがある。優先順位は次のとおりとする。
-
-**承認済み要件 → 承認済み Failure Matrix → テストコード → 実装**
-
-矛盾を見つけたら、テストを無断で緩めず、Tech Lead に差し戻す。
-重大な欠陥が見つかったら、修正だけで終わらせず、Failure Matrix と回帰テストに追加してから閉じる。
-
-### Rule 4: E2E テストを三層に分ける
-
-1. **Extract**: 入力から必要な要素を正しく取り出せるか
-2. **Transform**: 変換結果が仕様と一致するか
-3. **Smoke**: 実機や外部ツールを使って最後まで動くか
-
-実機に依存しないテスト（Host）と、依存するテスト（Device）はファイルも分ける。
-
-**理由**: CI でも安定して実行でき、失敗した層から原因を絞り込める。
-
-### Rule 5: Reject-First を徹底し、中間成果物を残す
-
-- 未定義の入力は、試作段階でも明確なエラーで終了させる。仕様の空白に気づいたら、Reject したうえで未決事項に記録する。
-- 変換途中の生成物は `.local/` に保存する。
-
-**理由**: 問題を発生箇所の近くで検出でき、エージェント自身が生成物を読んで原因を調べられる。
+Even a change of a few lines is critical if it affects computed results. If you are unsure, choose the higher level, and judge again from the actual diff during the work and on completion.
 
 ---
 
-## 5. 結果を正しく数える
+## 4. Five golden rules
 
-| 区分 | 意味 | 合格に含めるか |
+These rules prevent the pattern of writing code that happens to work and later collapsing under bugs nobody can explain.
+
+### Rule 1: Approval is debugging the design in advance
+
+For standard and critical work, the Implementer presents the chosen approach, the rejected alternatives, the open questions and the files to change before writing code, and gets the Tech Lead's approval.
+
+**Why**: Putting the approach into words reveals contradictions before any code exists. In `cuda2metal`, this step predicted a link error caused by duplicate `metal-cpp` macros, so the design could change to a plain C++ bridge.
+
+### Rule 2: Fix the Failure Matrix before implementation
+
+The QA / Spec Controller lists the inputs that must succeed, the inputs to reject and the inputs accepted as known limitations, and gets the Tech Lead's approval. Each case has an ID such as `FM-001`.
+Before approving, the Tech Lead also thinks up counterexamples and adds what is missing. The approved Matrix goes in `docs/specifications/` and is tracked by Git.
+
+**Why**: AI agents sometimes fill in ambiguous points in whatever way is convenient. Setting the boundaries first prevents both overbuilding and bugs that silently accept unsupported input. With IDs, you can trace a requirement through the tests to the report.
+
+### Rule 3: Test code is the common language between agents
+
+Write not only the expected type of exception but also the error message and exit code in the tests. Have the Implementer read those files directly.
+
+**Why**: Instructions in natural language are open to interpretation, but an executable specification clearly passes or fails.
+
+Tests can be wrong too. The order of precedence is:
+
+**Approved requirements → approved Failure Matrix → test code → implementation**
+
+If you find a contradiction, do not loosen the test without permission. Return it to the Tech Lead.
+When a major defect is found, fixing it is not enough. Close it only after adding it to the Failure Matrix and the regression tests.
+
+### Rule 4: Split end-to-end tests into three layers
+
+1. **Extract**: are the needed elements taken from the input correctly?
+2. **Transform**: does the converted result match the specification?
+3. **Smoke**: does it run to the end with the real device or external tools?
+
+Also keep the tests that do not depend on a device (Host) and those that do (Device) in separate files.
+
+**Why**: They run reliably in CI, and the layer that failed narrows down the cause.
+
+### Rule 5: Be strict about Reject-First, and keep intermediate output
+
+- End with a clear error for undefined input, even in a prototype. If you notice a gap in the specification, reject the input and record the gap as an open question.
+- Save what the conversion generates along the way in `.local/`.
+
+**Why**: Problems are detected close to where they occur, and the agents can read the generated files to investigate the cause themselves.
+
+---
+
+## 5. Count results correctly
+
+| Category | Meaning | Counts as a pass? |
 |---|---|---|
-| `PASS` | 実行し、期待どおりだった | 含める |
-| `FAIL` | 実行し、期待と違った、または予期しない例外が出た | 含めない |
-| `SKIP` | 環境などの理由で実行しなかった | 含めない |
-| 未実行 | まだ実行していない | 含めない |
-| `ACCEPTED` | 承認済みの既知制限 | 含めない |
+| `PASS` | Ran, and did what was expected | Yes |
+| `FAIL` | Ran, and did something else or raised an unexpected exception | No |
+| `SKIP` | Was not run, for example because of the environment | No |
+| Not run | Has not been run yet | No |
+| `ACCEPTED` | An approved known limitation | No |
 
-「28件中 26件 PASS、2件 SKIP」を「全件合格」と報告してはならない。
+Never report "26 of 28 PASS, 2 SKIP" as "everything passed".
 
-差し戻しの回数は、合否の基準にしない。基準にすると、欠陥を見つけるほど不利になり、指摘を控える動機が生まれる。
-
----
-
-## 6. 2段階のオーケストレーション
-
-重要の作業は、次の順に進める。
-
-1. **提案**: 読み取り専用で呼び出し、設計または Failure Matrix を提案させる
-2. **承認**: Tech Lead が審査し、承認内容と質問への回答をファイルに残す
-3. **実行**: 書き込みを許可し、承認内容に沿って作業させる
-4. **検査**: Tech Lead が差分を調べ、テストを再実行する
-5. **独立レビュー**: 新しいセッションの QA / Spec Controller が、契約ごとに実装者へ見せていない入力を最低1件試す
-
-レビューの依頼文には、要件、Matrix、差分の場所だけを書く。実装者の主張や代理の予想を伝えると、検証者が同じ思い込みを引き継ぐからである。
-
-権限は、文章での指示だけに頼らず、CLI のオプションと実行後の差分検査でも制限する。具体的なコマンドは `orchestrate-agents` スキルにある。
+Do not use the number of rework rounds as a pass criterion. If you do, finding defects becomes a disadvantage, and reviewers have a reason to hold back.
 
 ---
 
-## 7. 引き継ぎ
+## 6. Two-stage orchestration
 
-重要の作業に限り、`handoff.schema.json` に従う引き継ぎ JSON を必須とし、`.local/handoff/<TASK_ID>-result.json` に保存する。項目が決まっているため、報告漏れを機械的に検出できる。詳しい説明が必要なら Markdown を別に書き、JSON からパスを参照する。
+Critical work proceeds in this order.
 
-報告は自己申告である。受け取った側は、変更ファイルとテスト結果を実物と照合する。
+1. **Propose**: make a read-only call that asks for a design or a Failure Matrix
+2. **Approve**: the Tech Lead reviews it, and records the approval and the answers to questions in a file
+3. **Execute**: allow writing, and have the work done as approved
+4. **Inspect**: the Tech Lead examines the diff and runs the tests again
+5. **Review independently**: a QA / Spec Controller in a new session tries at least one input per contract that the implementer has not seen
 
----
+A review request contains only the requirements, the Matrix and where to find the diff. If you pass on the implementer's claims or your own expectations, the reviewer inherits the same assumptions.
 
-## 8. 学びを次に生かす
-
-- 作業中の発見は `record-learning` スキルで記録する。
-- フェーズの完了時に `phase-retrospective` スキルで振り返る。
-- プロジェクトの区切りで `extract-knowledge` スキルを使い、他のプロジェクトでも使える知見を抽出する。
-
-共通ルールに反映するのは、PM が承認した提案だけである。
+Do not rely only on written instructions to limit permissions. Use the CLI options and inspect the diff after the run as well. The `orchestrate-agents` skill has the actual commands.
 
 ---
 
-## まとめ
+## 7. Handoffs
 
-説明を共有するだけでは、エージェント間の解釈はずれる。実装前に境界を決め、実行できるテストで固定し、結果を実物で確かめる。この繰り返しが、協調開発の品質を支える。
+The handoff JSON that follows `handoff.schema.json` is required only for critical work, and is saved to `.local/handoff/<TASK_ID>-result.json`. Because the fields are fixed, a missing item can be detected by a tool. If a detailed explanation is needed, write a separate Markdown file and refer to its path from the JSON.
+
+A report is a self-assessment. Whoever receives it checks the changed files and the test results against the real thing.
+
+---
+
+## 8. Use what you learn
+
+- Record discoveries during the work with the `record-learning` skill.
+- Look back on completed phases with the `phase-retrospective` skill.
+- At a milestone of the project, use the `extract-knowledge` skill to extract findings that other projects can use.
+
+Only proposals approved by the PM go into the common rules.
+
+---
+
+## Summary
+
+Sharing an explanation is not enough to keep agents aligned. Set the boundaries before implementation, fix them in executable tests, and check the results against the real thing. Repeating this is what supports the quality of working together.

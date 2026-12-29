@@ -1,12 +1,12 @@
-# Codex のプロジェクト設定。
-# CLI の引数（--sandbox など）は、この設定より優先される。
+# Project settings for Codex.
+# CLI arguments such as --sandbox take precedence over these settings.
 
-# 許可範囲を超える操作では、利用者に確認を求める。
+# Ask the user before any operation beyond the permitted scope.
 approval_policy = "on-request"
 
-# 書き込みをプロジェクト内に制限する。
+# Restrict writes to the project.
 sandbox_mode = "workspace-write"
 
 [sandbox_workspace_write]
-# 外部への通信は既定で許可しない。必要なタスクだけ個別に許可する。
+# Network access is off by default. Allow it only for the tasks that need it.
 network_access = false

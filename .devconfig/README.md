@@ -1,4 +1,4 @@
-# .devconfig: rules, templates and the management CLI (v2.4)
+# .devconfig: rules, templates and the management CLI (v2.5)
 
 [English](#english) | [日本語](#日本語)
 
@@ -37,7 +37,13 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app        # check a project
 | `watch [<project_path>] [options]` | Show the recorded progress in another terminal |
 
 All commands accept `--root <path>`. Exit codes are `0` for success, `1` for an error, and `1` or `2` for invalid arguments. `run` returns the exit code of the command it ran.
-CLI messages are in Japanese. For automation, use the exit code and the `ok` and `status` fields of `doctor --json`.
+CLI messages are in English, and their wording can change. For automation, use the exit code and the `ok` and `status` fields of `doctor --json`.
+
+### Changing the output language
+
+The CLI has no language setting, but you can change the language that agents respond in. To use Japanese, for example, edit the "Language policy" section of the project's `AGENTS.md`. The shared skills follow it too.
+
+To change the default for every new project, edit `templates/AGENTS.md.template` and the lines about language in `shared/skills/*/SKILL.md`. The contract tests require English defaults here (`FM-165` and `FM-166` in `test_pipeline_contract_v25.py`), so update the Failure Matrix and the tests together with the text, as a critical change.
 
 ### Team settings
 
@@ -134,7 +140,7 @@ Follow these steps to migrate by hand.
 3. Copy its `.tri-agent/` directory into the older project.
 4. Move your own role-specific rules from `GEMINI.md`, `CLAUDE.md` and `AGENTS.md` into the matching files in `.tri-agent/roles/`. Set the naming rules and skill level in `implementer.md`, and the project name in each heading.
 5. Replace the contents of `CLAUDE.md` and `GEMINI.md` with the neutral versions from the reference project, and correct the project name.
-6. In `AGENTS.md`, replace the introduction and the roles section with those from the reference project. Keep your other rules.
+6. In `AGENTS.md`, replace the introduction and the section about roles with the introduction and the "Roles" section from the reference project. Keep your other rules.
 7. Check the older `.gitignore`. It must ignore `.local/`, `.agents/skills`, `.claude/skills` and `.codex/skills`. Remove any rule that ignores `.tri-agent/` or the files in the next step. If there is no `.gitignore`, copy the one from the reference project.
 8. From the root of the older project, stage the eight required files by name.
 
@@ -194,8 +200,63 @@ The log is `.local/live/stream.jsonl` in the project, or in `<WORKSPACE_ROOT>` w
 | `symlink` | Use symlinks only, and fail if they cannot be created |
 | `copy` | Always copy, and record the result in `.local/synced-skills.json` |
 
-After changing `shared/skills/`, run `sync-skills` again wherever copies are used.
-Give project-specific skills names that differ from the shared ones, because a shared skill replaces one with the same name.
+- After changing `shared/skills/`, run `sync-skills` again wherever copies are used.
+- Give project-specific skills names that differ from the shared ones, because a shared skill replaces one with the same name.
+- If a skill with the same name has different content and no sync record, it is moved to `.local/backups/` before it is replaced.
+- Git does not track the placed skills, so run `sync-skills` after cloning a project.
+- An old bulk link is migrated automatically only if it points directly to the current `shared/skills/`. If a link points elsewhere, goes through another link or is broken, the command changes nothing and reports an error.
+
+### Work levels
+
+| Level | Applies to | How to proceed |
+|---|---|---|
+| Light | Changes that affect none of the behavior, the contracts or the pass criteria | One agent makes the change and reports the diff |
+| Standard | Local, reversible changes | Agree on the approach, then test |
+| Critical | New features, changes to public contracts, or a risk of silently wrong results | Separate the three roles and follow every step |
+
+The handoff JSON is required only for critical work. The generated `AGENTS.md` has the exact conditions.
+
+### Lifecycle
+
+Repeat four steps, so that what you learn in one project helps the next.
+
+1. **Create.** Run `new-project`. It asks for any option you leave out, unless you add `--non-interactive`. The wrappers `new-project.sh` (macOS, Linux, Git Bash) and `new-project.ps1` (Windows PowerShell) take the same arguments.
+2. **Develop.** For critical work, the Tech Lead follows the `orchestrate-agents` skill: a read-only proposal, approval written to a file, execution, then inspection of the diff and a rerun of the tests. Each project keeps its approved Failure Matrices in `docs/specifications/` and its progress in `docs/STATUS.md`.
+3. **Extract.** At a milestone, ask an agent to run the `extract-knowledge` skill. It saves a draft in `shared/knowledge/drafts/`. Use `record-learning` for single findings and `phase-retrospective` at the end of a phase.
+4. **Evolve.** The PM decides on each proposal in the draft. Apply the accepted ones to `templates/AGENTS.md.template`, `templates/roles/` or `shared/skills/`, run the tests and `doctor`, then commit. Template changes reach only the projects you create afterwards.
+
+### What `doctor` checks
+
+One error makes the exit code `1`. Warnings alone leave it at `0`.
+
+| Check | Error | Warning |
+|---|---|---|
+| Shared skills | No shared source, a missing target, skill or `SKILL.md`, or a custom link | A copy that differs from the source, or an old bulk link |
+| Settings (projects only) | - | Missing `.claude/settings.json` or `.codex/config.toml` |
+| Git (projects only) | A skill target or `.local/` is tracked or not ignored, or one of the eight required files is missing from the index (new format only) | - |
+| Links | A broken symlink, or a directory that cannot be scanned | An absolute symlink |
+| Rules | A missing required file or `@AGENTS.md` import | - |
+| Team (projects only) | A missing file in `.tri-agent/`, an empty role file, invalid shared or personal settings, or a link in place of a real file | A project in the old format |
+| Shared material (workspace only) | A fixed home path, or a problem with the handoff schema | - |
+
+Extra files also count as a difference in a copy. `doctor` only checks and never repairs.
+
+The check for fixed home paths misses user names that contain spaces, `file:` URLs, WSL mount points and paths that directly follow Japanese letters.
+
+### Layout
+
+```text
+.devconfig/
+├── devctl.py            # Management CLI
+├── lib/                 # Internal modules of the CLI (team settings, live runs)
+├── new-project.sh       # Wrapper for POSIX shells
+├── new-project.ps1      # Wrapper for Windows PowerShell
+├── global-rules.md      # Rules shared by the whole workspace
+├── docs/specifications/ # Approved Failure Matrices
+├── schemas/             # JSON Schemas for handoffs, team settings and the event log
+├── templates/           # Templates for new projects (roles/ holds the role rules)
+└── tests/               # Contract tests for devctl and the rules
+```
 
 ### Tests
 
@@ -203,9 +264,8 @@ Give project-specific skills names that differ from the shared ones, because a s
 python3 -B -m unittest discover -s .devconfig/tests -v
 ```
 
-The tests are approved contracts. Do not edit them to match an implementation.
-
-The Japanese section below covers the development lifecycle and the exact `doctor` rules in more detail.
+The tests run in temporary directories and do not modify the repository.
+They are approved contracts. Do not edit them to match an implementation. If you find a contradiction, return it to the Tech Lead.
 
 ---
 
@@ -347,7 +407,7 @@ v2.2 より前に作ったプロジェクトには `.tri-agent/` がない。そ
 3. 参照用の `.tri-agent/` を、旧プロジェクトにコピーする。
 4. `GEMINI.md`、`CLAUDE.md`、`AGENTS.md` に独自に書いたロール固有の規約を、`.tri-agent/roles/` の該当するファイルに移す。`implementer.md` の命名規約とスキルレベル、各ファイルの見出しのプロジェクト名も直す。
 5. `CLAUDE.md` と `GEMINI.md` を参照用の中立な内容に置き換え、プロジェクト名を直す。
-6. `AGENTS.md` の冒頭と「ロール」の節を、参照用のものに置き換える。ほかの独自の規約は残す。
+6. `AGENTS.md` の冒頭とロールに関する節を、参照用の冒頭と「Roles」の節に置き換える。ほかの独自の規約は残す。
 7. 旧 `.gitignore` を確認する。`.local/`、`.agents/skills`、`.claude/skills`、`.codex/skills` を除外する規則が必要である。`.tri-agent/` や次の手順のファイルを除外する規則があれば削除する。`.gitignore` がなければ、参照用のものをコピーする。
 8. 旧プロジェクトのルートで、必須の8ファイルを名指しでステージする。
 
@@ -368,7 +428,7 @@ v2.2 より前に作ったプロジェクトには `.tri-agent/` がない。そ
 | 通常 | 影響が局所的で、元に戻せる変更 | 方針を確認し、テストする |
 | 重要 | 新機能や公開契約の変更、誤った結果を黙って返す恐れがある変更 | 3ロールを分離し、全手順を行う |
 
-引き継ぎ JSON が必須なのは、重要の作業だけである。詳しい判定条件は、生成される `AGENTS.md` に書かれている。
+引き継ぎ JSON が必須なのは、重要の作業だけである。詳しい判定条件は、生成される `AGENTS.md` の「Three work levels」に書かれている。
 
 ### ライフサイクル
 
@@ -438,6 +498,13 @@ python3 .devconfig/devctl.py new-project my-oss/task-app \
 | `watch [<project_path>] [オプション]` | 記録された進行状況を、別の端末で表示する |
 
 終了コードは、成功が `0`、エラーが `1`、引数の誤りが `1` または `2` である。`run` は、実行したコマンドの終了コードをそのまま返す。
+CLI のメッセージは英語で、文言は変わることがある。自動化には、終了コードと、`doctor --json` の `ok` と `status` を使う。
+
+#### 出力言語を変える
+
+CLI に言語を切り替える設定はないが、エージェントが応答する言語は変えられる。たとえば日本語にするには、プロジェクトの `AGENTS.md` にある「Language policy」の節を編集する。共有スキルもこの指定に従う。
+
+新しく作るすべてのプロジェクトの既定を変えるには、`templates/AGENTS.md.template` と、`shared/skills/*/SKILL.md` の言語に関する行を編集する。契約テストは、ここの既定が英語であることを求める（`test_pipeline_contract_v25.py` の `FM-165` と `FM-166`）。そのため、重要の作業として、文面と合わせて Failure Matrix とテストも更新する。
 
 #### ライブ監視
 

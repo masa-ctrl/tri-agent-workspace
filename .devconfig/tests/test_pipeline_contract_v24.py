@@ -1,4 +1,4 @@
-"""QA-V24-001 / v2.4-FM-1。ライブイベントの公開形式と利用手順の契約。"""
+"""QA-V24-001 / v2.4-FM-1. Public event format and live CLI guidance."""
 
 from datetime import datetime
 import json
@@ -13,7 +13,7 @@ SCHEMA = docs.CONFIG / "schemas/live-stream.schema.json"
 
 
 def accepts(schema, value, root=None):
-    """外部依存を追加せず、イベント契約で使う JSON Schema の制約を例に適用する。"""
+    """Apply the event contract subset of JSON Schema without external dependencies."""
     if isinstance(schema, bool):
         return schema
     if root is None:
@@ -21,7 +21,7 @@ def accepts(schema, value, root=None):
     if "$ref" in schema:
         ref = schema["$ref"]
         if not ref.startswith("#/"):
-            raise AssertionError(f"ローカル参照が必要: {ref}")
+            raise AssertionError(f"Expected a local reference: {ref}")
         target = root
         for part in ref[2:].split("/"):
             target = target[part.replace("~1", "/").replace("~0", "~")]
@@ -76,13 +76,13 @@ def accepts(schema, value, root=None):
 
 class LivePipeline(live.LiveCase):
     def test_fm_155_live_schema(self):
-        self.assertTrue(SCHEMA.is_file(), "schemas/live-stream.schema.json が必要")
+        self.assertTrue(SCHEMA.is_file(), "Missing schemas/live-stream.schema.json")
         schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
         self.assertIsInstance(schema, dict)
-        base = live.event("本文")
+        base = live.event("body")
         del base["text"]
         end = dict(base, type="end", exit_code=0, duration_ms=0)
-        options = dict(text="本文", tool="Read", summary="要約", stream="stdout", is_error=False)
+        options = dict(text="body", tool="Read", summary="summary", stream="stdout", is_error=False)
         for role in live.ROLES:
             for provider in live.PROVIDERS:
                 for kind in live.TYPES:
@@ -95,7 +95,7 @@ class LivePipeline(live.LiveCase):
             for key in row:
                 partial = row.copy()
                 del partial[key]
-                self.assertFalse(accepts(schema, partial), f"{row['type']} で {key} が欠落")
+                self.assertFalse(accepts(schema, partial), f"{row['type']} missing {key}")
         for value in ([], "text", 1, None):
             self.assertFalse(accepts(schema, value), value)
         for key, values in {
@@ -107,12 +107,12 @@ class LivePipeline(live.LiveCase):
         }.items():
             for value in values:
                 row = dict(end if key in ("exit_code", "duration_ms") else base, **{key: value})
-                self.assertFalse(accepts(schema, row), f"{key}={value!r} が通過")
+                self.assertFalse(accepts(schema, row), f"{key}={value!r} was accepted")
 
         data = live.jsonl({"type": "thread.started", "thread_id": "contract"},
                           live.item("command_execution", "started", command="echo OK"),
                           live.item("command_execution", command="echo OK", aggregated_output="OK", exit_code=0),
-                          live.message("本文"), {"type": "error", "message": "diagnostic"})
+                          live.message("body"), {"type": "error", "message": "diagnostic"})
         rows = self.emit(data, provider=live.CODEX)
         self.assertEqual({row["type"] for row in rows}, set(live.TYPES))
         rows += self.emit(live.jsonl(live.result({})), provider=live.CLAUDE)
@@ -125,28 +125,29 @@ class LivePipeline(live.LiveCase):
         for path in (docs.README, docs.RUNBOOK):
             text = docs.normalize(path.read_text(encoding="utf-8-sig")).replace("\\ ", " ")
             for label, terms, span in (
-                ("run の使用例", (r"devctl\.py\s+run\b", "--role", "--task-id", "--provider", r"\s--\s"), 450),
-                ("watch の使用例", (r"devctl\.py\s+watch\b", r"監視|追尾|表示|watching|follow|viewer"), 260),
-                ("実行と監視の分離", (r"\brun\b", r"\bwatch\b", r"別.{0,16}(?:端末|ターミナル|ペイン|画面|ウィンドウ)|"
-                               r"表示.{0,14}(?:集約|担当|専用)|転送しな|別々|分離|another terminal|separate"), 550),
-                ("ログの場所", (r"\.local/live/stream\.jsonl",), 0),
-                ("Claude の増分出力", (r"\bclaude\b", r"--output-format[ =]stream-json",
-                                  "--verbose", "--include-partial-messages"), 450),
-                ("Codex の JSONL", (r"\bcodex\b.{0,100}?\bexec\b", r"--json\b(?!-)"), 250),
-                ("生出力の指定", ("--raw-out", r"生|stdout|標準出力|raw output"), 180),
-                ("機密情報の注意", (r"--raw-out|生出力|生ログ", r"機密|秘密|認証情報|秘匿|sensitive|secret|credential"), 280),
-                ("引き継ぎの抽出", ("--handoff-out", r"抽出|structured_output|agent_message|JSON object|extract"), 280),
-                ("上書き禁止", (r"--raw-out|--handoff-out", r"上書き.{0,14}(?:しな|できな|禁止|不可|拒否|せず|防)|"
-                           r"既存.{0,26}(?:拒否|エラー|失敗|不可)|新規.{0,8}(?:限定|のみ)|no overwrite|never overwrite"), 420),
+                ("run example", (r"devctl\.py\s+run\b", "--role", "--task-id", "--provider", r"\s--\s"), 450),
+                ("watch example", (r"devctl\.py\s+watch\b", r"watching|follow|viewer|display|monitor|tail"), 260),
+                ("separate execution and viewing", (r"\brun\b", r"\bwatch\b",
+                 r"(?:another|second|different) (?:terminal|pane|window)|separate|does not forward"), 550),
+                ("log path", (r"\.local/live/stream\.jsonl",), 0),
+                ("Claude streaming", (r"\bclaude\b", r"--output-format[ =]stream-json",
+                                      "--verbose", "--include-partial-messages"), 450),
+                ("Codex JSONL", (r"\bcodex\b.{0,100}?\bexec\b", r"--json\b(?!-)"), 250),
+                ("raw output", ("--raw-out", r"stdout|standard output|raw output"), 180),
+                ("sensitivity warning", (r"--raw-out|raw output|raw log", r"sensitive|secret|credential|confidential"), 280),
+                ("handoff extraction", ("--handoff-out", r"structured_output|agent_message|JSON object|extract"), 280),
+                ("overwrite protection", (r"--raw-out|--handoff-out",
+                 r"(?:no|never|not|cannot|won't|refuse to) overwrit|new files only|must (?:be new|not exist)|"
+                 r"(?:reject|refuse|fail).{0,50}exist|exist.{0,50}(?:reject|refuse|fail|error)"), 420),
             ):
                 if not docs.together(text, terms, span):
                     missing.append(f"{path.name} {label}")
-            if re.search(r"(?i)run.{0,60}(?:承認不要|権限を無視|承認を省略)|"
-                         r"(?:--raw-out|--handoff-out).{0,60}上書き(?:可能|できる|します)", text):
-                missing.append(f"{path.name} 承認または上書き禁止との矛盾")
+            if re.search(r"(?i)\brun\b.{0,60}(?:needs no approval|skips approval|ignores permissions)|"
+                         r"(?:--raw-out|--handoff-out).{0,60}(?:can|will|may) overwrite", text):
+                missing.append(f"{path.name} contradicts approval or overwrite rules")
             if path == docs.RUNBOOK:
-                for terms in (("Stage 1", "読み取り専用|read-only"), ("Stage 2", "承認|approval"),
-                              ("独立レビュー", "新し|別の|new", "セッション|session")):
+                for terms in (("Stage 1", "read[- ]only"), ("Stage 2", "approv"),
+                              ("independent review", "fresh|new|separate", "session")):
                     if not docs.together(text, terms, 200):
                         missing.append(f"{path.name} {terms}")
         self.assertFalse(missing, "\n".join(missing))

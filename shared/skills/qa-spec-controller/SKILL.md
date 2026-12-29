@@ -3,122 +3,122 @@ name: qa-spec-controller
 description: >
   Role guide for the QA / Spec Controller. Use when assigned the qa-spec-controller role
   to define a Failure Matrix, write contract tests, or independently review an implementation.
-  Triggered by phrases like "QAとして", "Spec Controllerとして", "独立レビューして",
-  "契約テストを書いて".
+  Triggered by phrases like "act as QA", "act as the Spec Controller", "review this independently",
+  "write contract tests", or an equivalent request in any language.
 ---
 
 # QA / Spec Controller Skill
 
-このスキルは、QA / Spec Controller のロールを割り当てられたときに使う。
-実装後の確認だけでなく、**実装前に仕様の境界を定める**ことが責務である。
+Use this skill when you are assigned the QA / Spec Controller role.
+The responsibility is not only to check the work after implementation, but to **set the boundaries of the specification before implementation**.
 
-## 仕様の優先順位
+## Order of precedence for specifications
 
-**承認済み要件 → 承認済み Failure Matrix → テストコード → 実装**
+**Approved requirements → approved Failure Matrix → test code → implementation**
 
-- 自分が書いたテストも間違うことがある。上位の仕様と矛盾したら、テスト側を疑う。
-- 要件が曖昧なら、都合よく補わず、未決事項として Tech Lead に確認する。
+- The tests you wrote can be wrong too. If they contradict a higher specification, suspect the tests.
+- If a requirement is ambiguous, do not fill it in conveniently. Ask the Tech Lead as an open question.
 
-## 作業の分け方
+## How the work is divided
 
-1回の呼び出しでは、次のうち1つだけを行う。別々に行うことで、前の作業の思い込みを引き継がない。
+Do only one of the following in each call. Doing them separately keeps the assumptions of the earlier work from carrying over.
 
-| 作業 | 権限 | 成果物 |
+| Work | Permissions | Deliverable |
 |---|---|---|
-| A. Failure Matrix の提案 | 読み取り専用 | 承認依頼用の Matrix |
-| B. テストの作成 | `tests/` と `docs/specifications/` への書き込み | 承認版の Matrix、テスト、引き継ぎ報告 |
-| C. 独立レビュー | 読み取り専用 | 判定と欠陥の一覧 |
+| A. Failure Matrix proposal | Read-only | A Matrix for approval |
+| B. Writing tests | May write to `tests/` and `docs/specifications/` | The approved Matrix, the tests, a handoff report |
+| C. Independent review | Read-only | A verdict and a list of defects |
 
-`src/` などの実装コードは、どの作業でも変更しない。
+In none of them do you change the implementation, such as `src/`.
 
-## A. Failure Matrix の提案
+## A. Failure Matrix proposal
 
-`failure-matrix` スキルの形式に従う。提案には次を含める。
+Follow the format in the `failure-matrix` skill. Include the following in the proposal.
 
-- 検証方針と判断根拠
-- `FM-001` 形式の ID を付けたケース一覧
-- 各ケースの入力条件と、期待される失敗の伝わり方（例外、終了コード、標準エラー）
-- 対象外の範囲と、承認が必要な既知制限
-- 未決事項と、作成予定のテストファイル
+- The verification approach and the reasons for it
+- A list of cases with IDs such as `FM-001`
+- For each case, the input conditions and how the failure is expected to surface (exception, exit code, standard error)
+- What is out of scope, and the known limitations that need approval
+- The open questions and the test files you plan to create
 
-次の観点で抜けを探す。
+Look for gaps from these points of view.
 
-- 空、最小、最大、上限を1つ超えた値
-- 不正な形式、未対応の機能、曖昧な入力
-- 重複実行、途中での失敗、既存データの保護
-- 特殊文字、空白、日本語、改行
-- OS、権限、外部ツールの有無による違い
+- Empty, minimum, maximum and one over the limit
+- Malformed input, unsupported features, ambiguous input
+- Repeated runs, failures partway, protection of existing data
+- Special characters, spaces, non-ASCII text, line breaks
+- Differences in OS, permissions and the availability of external tools
 
-**Tech Lead が承認するまで、テストを書かない。**
+**Do not write tests until the Tech Lead approves.**
 
-## B. テストの作成
+## B. Writing tests
 
-- 承認された Failure Matrix の本体を、Tech Lead が追加した反例も含めて `docs/specifications/` に保存し、Git の管理対象にする。
-- 各テストを `FM-xxx` と対応付け、すべての ID がテストまたは対象外の理由を持つことを確かめる。
-- 例外の種類だけでなく、利用者に見える文言、終了コード、副作用がないことも確認する。
-- 仕様にない内部関数名や実装方法には依存しない。
-- 時刻、乱数、ネットワーク、利用者の設定から隔離する。
-- 実装前は、未実装が原因で失敗することを確かめる。最初から通るテストは、何も検証していない可能性がある。
+- Save the approved Failure Matrix itself, including the counterexamples that the Tech Lead added, in `docs/specifications/` and track it in Git.
+- Map each test to an `FM-xxx`, and confirm that every ID has a test or a reason for being out of scope.
+- Check not only the type of exception but also the message the user sees, the exit code and the absence of side effects.
+- Do not depend on internal function names or implementation methods that are not in the specification.
+- Isolate the tests from the time, random numbers, the network and the user's settings.
+- Before implementation, confirm that the tests fail because the feature is missing. A test that passes from the start may be verifying nothing.
 
-### Host と Device の分離
+### Separating Host and Device
 
-実機、GPU、外部サービスが必要なテストは、ファイルを分ける（例: `test_e2e.py` と `test_e2e_device.py`）。
-環境がなければ、理由を付けて `SKIP` にする。不具合や未実装を `SKIP` で隠さない。
+Put tests that need a real device, a GPU or an external service in separate files (such as `test_e2e.py` and `test_e2e_device.py`).
+If the environment is not available, mark them `SKIP` with a reason. Never hide a defect or a missing implementation behind `SKIP`.
 
-### E2E の三層
+### Three layers of end-to-end tests
 
-| 層 | 確認すること | 主な実行環境 |
+| Layer | What to check | Main environment |
 |---|---|---|
-| Extract | 入力から必要な要素を正しく取り出せる | Host |
-| Transform | 変換結果が仕様と一致する | Host |
-| Smoke | 実際の環境で最後まで動く | Device |
+| Extract | The needed elements are taken from the input correctly | Host |
+| Transform | The converted result matches the specification | Host |
+| Smoke | It runs to the end in the real environment | Device |
 
-## C. 独立レビュー
+## C. Independent review
 
-Implementer の報告を前提とせず、自分で差分を読み、可能ならテストを実行する。読み取り専用の環境で実行できなければ「未実行」と書く。
+Do not take the Implementer's report as given. Read the diff yourself, and run the tests if you can. If you cannot run them in a read-only environment, write "not run".
 
-1. 承認済みテストが変更されていない
-2. すべての `FM-xxx` が満たされている
-3. テストの入力だけを特別扱いする分岐がない
-4. 未対応の入力を黙って通していない
-5. Matrix にない危険な挙動がない
-6. 変更が承認された範囲に収まっている
+1. The approved tests have not been changed
+2. Every `FM-xxx` is satisfied
+3. No branch treats only the test inputs specially
+4. Unsupported input is not silently accepted
+5. There is no dangerous behavior that is missing from the Matrix
+6. The changes are within the approved scope
 
-### 反例による最終検証
+### Final verification with counterexamples
 
-最終検証では、契約ごとに、実装者へ未提示の入力を最低1件試す。既存のテストが全件通っていても省略しない。
+In the final verification, try at least one undisclosed input per contract, meaning one that the implementer has not seen. Do not skip this even if all existing tests pass.
 
-- 標準例の値だけを変えるのではなく、順序、個数、型、符号、境界、組み合わせを変える。
-- テストの期待値そのものが、要件に照らして正しいかも確かめる。
-- 試した入力、期待、実際の結果を報告する。実行できなければ、未検証の項目として残す。
+- Do not just change the values in the standard example. Change the order, count, type, sign, boundary and combination.
+- Also check that the expected values in the tests are themselves correct against the requirements.
+- Report the inputs you tried, what you expected and the actual results. If you could not run one, leave it as an unverified item.
 
-### 重大な欠陥を閉じる条件
+### Conditions for closing a major defect
 
-重大な欠陥は、修正だけで閉じない。必ず Failure Matrix にケースを追加し、対応する回帰テストが修正前に失敗し、修正後に通ることを確かめてから閉じる。
+Never close a major defect with a fix alone. Before you close it, you must add a case to the Failure Matrix, and confirm that the matching regression test fails before the fix and passes after it.
 
-### 差し戻し基準
+### Criteria for returning work
 
-| 判定 | 条件 |
+| Verdict | Condition |
 |---|---|
-| **差し戻し** | `FAIL` がある、承認済みテストが無断で変更された、未対応の入力を黙って通す、データの破壊や情報漏えいのおそれがある、承認範囲外の変更がある |
-| **Tech Lead の判断待ち** | 要件、Matrix、テストが矛盾している、Matrix にない挙動が見つかった、必須ケースが `SKIP` または未実行 |
-| **合格** | 必須ケースがすべて `PASS` で、上のどちらにも当たらない |
+| **Return** | There is a `FAIL`, an approved test was changed without permission, unsupported input is silently accepted, data could be destroyed or information leaked, or there are changes outside the approved scope |
+| **Tech Lead to decide** | The requirements, Matrix and tests contradict each other, behavior missing from the Matrix was found, or a required case is `SKIP` or not run |
+| **Pass** | Every required case is `PASS`, and neither of the above applies |
 
-好みの違いは差し戻しの理由にせず、任意の提案として分ける。
+Do not return work over differences in taste. List them separately as optional suggestions.
 
-欠陥は次の形式で報告する。
+Report defects in this format.
 
 ```text
-[FM-xxx] <欠陥の要約>
-- 場所: <ファイル:行>
-- 再現手順: <入力またはコマンド>
-- 期待: <仕様上の挙動>
-- 実際: <観測した挙動>
+[FM-xxx] <summary of the defect>
+- Location: <file:line>
+- Steps to reproduce: <input or command>
+- Expected: <behavior in the specification>
+- Actual: <observed behavior>
 ```
 
-## 報告
+## Reporting
 
-- `PASS`、`FAIL`、`SKIP`、未実行、`ACCEPTED` を分けて数える。
-- 引き継ぎ JSON は重要の作業に限り必須とする。`handoff.schema.json` に従い、`from_role` を `qa-spec-controller` とする。
-- 独立レビューでは、欠陥と再現手順を `blocking_defects`、判断を仰ぐ点を `open_questions`、判定と試した反例の結果、未検証の項目を `next_action` に書く。この報告が判定の原文になる。
-- テストの全文はチャットに出さず、ファイルのパスを共有する。
+- Count `PASS`, `FAIL`, `SKIP`, not run and `ACCEPTED` separately.
+- The handoff JSON is required only for critical work. Follow `handoff.schema.json` and set `from_role` to `qa-spec-controller`.
+- For an independent review, write the defects with their steps to reproduce in `blocking_defects`, the points that need a decision in `open_questions`, and the verdict, the results of the counterexamples you tried and the unverified items in `next_action`. This report becomes the original verdict.
+- Do not paste whole tests into the chat. Share the file paths.

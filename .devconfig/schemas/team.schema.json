@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Team",
-  "description": "3席の担当。最上位は共有設定 .tri-agent/team.json、$defs/local は個人設定 .local/team.local.json の形式。重複キーと、整数以外の表記の version（1.0 など）は devctl.py が拒否する",
+  "description": "Who fills the three seats. The top level describes the shared settings in .tri-agent/team.json, and $defs/local describes the personal settings in .local/team.local.json. devctl.py also rejects duplicate keys and a version that is not written as an integer (such as 1.0)",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "roles"],
@@ -22,22 +22,22 @@
     "version": {
       "type": "integer",
       "const": 1,
-      "description": "設定形式の版"
+      "description": "Version of the settings format"
     },
     "provider": {
       "type": "string",
       "enum": ["antigravity", "claude-code", "codex"],
-      "description": "席を担当するサービス"
+      "description": "Service that fills the seat"
     },
     "model": {
       "type": "string",
       "pattern": "\\S",
-      "description": "使用するモデルの記録。実在の確認や切り替えは行わない"
+      "description": "Note of the model to use. It is not verified, and models are not switched"
     },
     "prompt": {
       "type": "string",
       "pattern": "\\S",
-      "description": "ロールへの追加指示。共通規約とロール規約は上書きできない"
+      "description": "Extra instructions for the role. They cannot override the common rules or the role rules"
     },
     "seat": {
       "type": "object",

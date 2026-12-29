@@ -1,4 +1,4 @@
-"""QA-V23-001 / v2.3-FM-6。実際の CLI の入出力と、隔離したプロジェクトの状態を検証する。"""
+"""QA-V23-001 / v2.3-FM-6. Check CLI I/O and isolated project state."""
 
 from contextlib import contextmanager
 import itertools
@@ -44,7 +44,7 @@ def write(path, data):
 
 @contextmanager
 def observe_mkdir(interrupt):
-    # Path.mkdir が os.mkdir の差し替えを通るかは Python の版による。各操作は一度だけ捕捉する。
+    # Path.mkdir may delegate to os.mkdir depending on Python version. Intercept each call once.
     active = False
 
     def wrap(operation):
@@ -139,8 +139,9 @@ class TeamContract(unittest.TestCase):
         path = self.create("--naming", "rust", "--skill-level", "advanced") / ROLES / f"{DEV}.md"
         self.assertTrue(path.is_file(), path)
         text = v2.read(path)
-        for term in ("snake_case", "PascalCase", "advanced|上級", "実装前|事前|実装の前", "承認|審査",
-                     r"テスト.{0,30}(?:変更|編集|改変|不変|緩和)", "禁止|しない|不可"):
+        for term in ("snake_case", "PascalCase", "advanced", r"before (?:you )?(?:implement|cod|writ)|pre-implementation",
+                     r"approv|review", r"(?:never|do not|must not|forbid|prohibit).{0,70}(?:edit|change|modify|weaken).{0,40}tests?"
+                     r"|tests?.{0,60}(?:immutable|unchanged|must not be (?:edited|changed|modified))"):
             self.assertRegex(text, "(?i)" + term)
 
     def test_fm_091_standard(self):
@@ -173,16 +174,16 @@ class TeamContract(unittest.TestCase):
     def test_fm_095_display(self):
         self.create("--team", "codex-only")
         data = team((X, X, X))
-        data["roles"][QA].update(model="test-model", prompt="追加指示")
+        data["roles"][QA].update(model="test-model", prompt="追加指示")  # i18n fixture
         write(self.shared, data)
         self.assertEqual(self.show(path=v2.PROJECT), data)
         self.assertEqual(self.show(path=".", cwd=self.project), data)
         self.assertEqual(self.show(), data)
         text = self.show(plain=True)
-        for term in (*SEATS, X, "test-model", "追加指示"):
+        for term in (*SEATS, X, "test-model", "追加指示"):  # i18n fixture
             self.assertIn(term, text)
-        self.assertRegex(text, r"(?i)(?:サービス|プロバイダ|provider|service).{0,15}1|1.{0,15}(?:サービス|プロバイダ|provider|service)")
-        self.assertRegex(text, r"(?i)セッション|session")
+        self.assertRegex(text, r"(?i)(?:provider|service).{0,15}1|1.{0,15}(?:provider|service)")
+        self.assertRegex(text, r"(?i)session")
 
     def test_fm_096_combinations(self):
         self.create()
@@ -190,7 +191,7 @@ class TeamContract(unittest.TestCase):
         for providers in itertools.product(PROVIDERS, repeat=3):
             write(self.shared, team(providers))
             self.assertEqual(self.show(), team(providers))
-        # どのプリセットにもない並び。引数の順番は席順と逆にする。
+        # Use a non-preset combination and reverse the seat order on the command line.
         custom = self.create("--team", "custom", "--assign", QA + "=" + C,
                              "--assign", DEV + "=" + A, "--assign", LEAD + "=" + X,
                              name="my-oss/combo")
@@ -200,7 +201,7 @@ class TeamContract(unittest.TestCase):
         self.create()
         self.assertTrue(self.shared.is_file())
         data = team()
-        data["roles"][DEV].update(model="a/b:2", prompt=' 指示 "一"\n二 & | \\ `cmd` $(echo x) {{raw}} ')
+        data["roles"][DEV].update(model="a/b:2", prompt=' 指示 "一"\n二 & | \\ `cmd` $(echo x) {{raw}} ')  # i18n fixture
         write(self.shared, data)
         self.assertEqual(self.show(), data)
         self.fixture.doctor()
@@ -212,7 +213,7 @@ class TeamContract(unittest.TestCase):
         data["roles"][LEAD].update(model="old", prompt="keep")
         data["roles"][QA].update(model="other")
         write(self.shared, data)
-        for fields in ({"prompt": "追加"}, {"provider": A}, {"provider": C, "model": "new"}):
+        for fields in ({"prompt": "追加"}, {"provider": A}, {"provider": C, "model": "new"}):  # i18n fixture
             write(self.local, local(**fields))
             expected = self.saved(self.project)
             expected["roles"][LEAD].update(fields)
@@ -236,8 +237,8 @@ class TeamContract(unittest.TestCase):
         folder = self.project / TEAM.parent
         if folder.exists():
             shutil.rmtree(folder)
-        rules = {"AGENTS.md": "旧プロジェクト", "GEMINI.md": "旧 Tech Lead",
-                 "CLAUDE.md": "@AGENTS.md\n旧 Implementer"}
+        rules = {"AGENTS.md": "旧プロジェクト", "GEMINI.md": "旧 Tech Lead",  # i18n fixture
+                 "CLAUDE.md": "@AGENTS.md\n旧 Implementer"}  # i18n fixture
         for name, value in rules.items():
             (self.project / name).write_text(value, encoding="utf-8")
         self.assertEqual(self.show(), team())
@@ -364,7 +365,7 @@ class TeamContract(unittest.TestCase):
             target.rename(path)
 
     def test_fm_109_passive(self):
-        # PATH 上でコマンドが見つかっても、設定を読むだけでは起動しない。
+        # Reading configuration must never launch an agent, even when it is on PATH.
         tools = self.ws.sandbox / "bin"
         tools.mkdir()
         for name in ("claude", "codex", "antigravity", "agy", "gemini"):
@@ -411,7 +412,7 @@ class TeamContract(unittest.TestCase):
         sibling.parent.mkdir()
         sibling.write_bytes(b"keep")
         before = v2.snapshot(self.root)
-        # Path.open の委譲先は Python の版で変わるため、公開 API で障害を注入する。
+        # Inject through the public API because Path.open delegates differently across Python versions.
         original_open = Path.open
         attempts = []
 
@@ -537,7 +538,7 @@ class TeamContract(unittest.TestCase):
         shutil.copytree(self.project, legacy)
         self.ws.command(legacy, ["git", "rm", "--cached", "-q", "--", *REQUIRED_TRACKED])
         shutil.rmtree(legacy / TEAM.parent)
-        (legacy / "AGENTS.md").write_text("旧プロジェクト", encoding="utf-8")
+        (legacy / "AGENTS.md").write_text("旧プロジェクト", encoding="utf-8")  # i18n fixture
         compatible(legacy)
 
         def check(missing):
@@ -570,7 +571,7 @@ class TeamContract(unittest.TestCase):
                     attempts.append(path)
                     if category != "race":
                         raise PermissionError("project mkdir denied")
-                    # 本体を一時的な兄弟ディレクトリに生成する場合も、競合するのは公開先。
+                    # Compete for the final path even when generation uses a temporary sibling.
                     mkdir(target)
                     (target / "keep").write_bytes(b"other project")
                     expected = v2.snapshot(self.root)
@@ -660,10 +661,10 @@ class TeamContract(unittest.TestCase):
             alias, chain = parent / name, parent / ("chain-" + name)
             alias.symlink_to(target, target_is_directory=True)
             chain.symlink_to(name, target_is_directory=True)
-            # Windows などでは OS 自体が参照先の .. を縮約することがある。
+            # Some operating systems, including Windows, may collapse .. in the link target.
             invalid.extend(p.relative_to(self.root) for p in (alias, chain) if not p.is_dir())
         if not invalid:
-            self.skipTest("OS がすべての別名を実在ディレクトリとして解決した")
+            self.skipTest("The OS resolved all aliases to existing directories")
         self.fixture.variants(invalid, lambda path: self.reject("team", "show", path, "--json"))
 
     def test_fm_122_explicit_root(self):
@@ -712,7 +713,7 @@ class TeamContract(unittest.TestCase):
                     (project / "AGENTS.md").write_bytes(b"other rules")
                     (project / "keep").write_bytes(b"keep")
             identities[project] = project.stat()
-            # 競合物と退避元だけが残る。生成中の一時ディレクトリは片付ける。
+            # Only the competing and displaced objects may remain after cleanup.
             expected = {p: v for p, v in v2.snapshot(parent).items()
                         if p.parts[0] in (project.name, moved.name)}
 
@@ -749,7 +750,7 @@ class TeamContract(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.strip())
         self.assertNotIn("Traceback", result.stderr)
-        self.assertNotIn("プロジェクトを作成しました", result.stdout)
+        self.assertNotRegex(result.stdout, r"(?i)project.*(?:created|published)|(?:created|published).*project|success")
         self.assertFalse(any("commit" in call.args[0] for call in calls.call_args_list))
         self.assertEqual(v2.snapshot(parent), expected)
         for path, original in identities.items():

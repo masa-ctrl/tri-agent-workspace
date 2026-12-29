@@ -3,8 +3,9 @@ name: failure-matrix
 description: >
   Define a Failure Matrix before implementation or testing begins.
   Use when the user asks for test strategy, validation scope, reject-first boundaries,
-  approval-ready QA planning, or phrases like "Failure Matrix", "テスト戦略",
-  "どこまで許容するか", "何を弾くか", "approval前に方針を出して".
+  approval-ready QA planning, or phrases like "Failure Matrix", "test strategy",
+  "how much should we tolerate", "what should we reject", "propose an approach before approval",
+  or an equivalent request in any language.
 ---
 
 # Failure Matrix Skill
@@ -107,9 +108,9 @@ Keep these states separate. Only `PASS` counts as passing.
 
 Use concrete language such as:
 
-- "今フェーズで成功させるべきケース"
-- "今フェーズで明示的に失敗させるべきケース"
-- "既知制限として記録するケース"
+- "cases that must succeed in this phase"
+- "cases that must explicitly fail in this phase"
+- "cases to record as known limitations"
 
 ## Closing defects
 

@@ -1,17 +1,17 @@
 #!/bin/sh
-# 新規プロジェクト作成ラッパー（macOS / Linux / Git Bash 用）
-# 使い方: sh .devconfig/new-project.sh <category>/<project_name> [options]
-# 処理の本体は devctl.py にあり、ここでは引数をそのまま渡すだけにする。
+# Create a project (wrapper for macOS, Linux and Git Bash).
+# Usage: sh .devconfig/new-project.sh <category>/<project_name> [options]
+# devctl.py does all the work. This script only passes the arguments on.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 for PYTHON in python3 python; do
-    # 名前だけ存在する Windows ストアのスタブや古い版を避けるため、実際に起動して確かめる。
+    # Actually start it, to avoid old versions and Windows Store stubs that exist in name only.
     if "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
         exec "$PYTHON" "$SCRIPT_DIR/devctl.py" new-project "$@"
     fi
 done
 
-echo "エラー: Python 3.9 以上が見つかりません" >&2
+echo "Error: Python 3.9 or later was not found" >&2
 exit 1

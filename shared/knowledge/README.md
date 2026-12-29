@@ -9,7 +9,7 @@ Lessons, observations and improvement ideas that apply across projects.
 ### Adding an entry
 
 - File name: `YYYY-MM-DD-<short-slug>.md`
-- Language: Japanese by default. To work in English, see the root [README](../../README.md#using-it-in-english).
+- Language: English by default. To use another language, see the root [README](../../README.md#output-language).
 - Never include credentials, personal data or absolute paths from your own machine.
 
 **When an agent records something** with `record-learning` or `extract-knowledge`:
@@ -32,7 +32,7 @@ Agents may look for related entries before starting work. Entries are background
 ### ファイルの作り方と承認フロー
 
 - ファイル名: `YYYY-MM-DD-<短いスラッグ>.md`
-- 言語: 既定は日本語。英語で運用する場合は、ルートの [README](../../README.md#英語で運用する) を参照する
+- 言語: 既定は英語。別の言語を使う場合は、ルートの [README](../../README.md#出力言語を変える) を参照する
 - 個人環境の絶対パス、個人情報、認証情報は書かない
 - **エージェントが記録する場合（`record-learning` / `extract-knowledge` スキル）**:
   1. まず `drafts/` にドラフト（提案）として保存し、PM（人間）のレビューを求める。ドラフトは Git で追跡しない

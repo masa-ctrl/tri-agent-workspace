@@ -1,8 +1,8 @@
 @AGENTS.md
 
-# CLAUDE.md - {{PROJECT_NAME}} の入口
+# CLAUDE.md - Entry point for {{PROJECT_NAME}}
 
-共通規約は上の import に従う。このファイルは入口であり、担当するロールを決めない。
+Follow the common rules imported above. This file is an entry point and does not decide which role you take.
 
-作業を始める前に、`AGENTS.md` の「ロール」の手順で自分のロールを1つに決め、`.tri-agent/roles/` にあるそのロールの規約だけを読む。
-ロールが1つに決まらなければ、推測せずに確認する。
+Before you start work, settle on one role by following the steps under "Roles" in `AGENTS.md`, and read only that role's rules in `.tri-agent/roles/`.
+If you cannot settle on one role, ask instead of guessing.

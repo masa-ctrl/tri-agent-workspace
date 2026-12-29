@@ -2,8 +2,8 @@
 name: record-learning
 description: >
   Record a learning or insight from the current work session.
-  Triggered by phrases like "今の学びを記録して", "これをノウハウとして残して",
-  "record this learning", "save this insight".
+  Triggered by phrases like "record this learning", "save this insight",
+  or an equivalent request in any language.
 ---
 
 # Record Learning Skill
@@ -76,7 +76,7 @@ Suggest only. Do not change rules or templates without approval.
 
 ## Important
 
-- Write entries in Japanese
+- Write entries in English unless the project's `AGENTS.md` specifies another language
 - Keep entries concise
 - Include concrete code examples when applicable
 - Never overwrite existing entries

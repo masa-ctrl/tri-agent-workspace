@@ -2,152 +2,153 @@
 name: phase-retrospective
 description: >
   Tech Lead only. Conduct a phase retrospective with all agents after completing a development phase.
-  Triggered when the Tech Lead is asked "振り返りを実施して", "フェーズの振り返り",
-  "retrospective", "レトロスペクティブ". Implementer and QA must not start this process;
+  Triggered when the Tech Lead is asked "run a retrospective", "phase retrospective",
+  "look back on this phase", or an equivalent request in any language.
+  Implementer and QA must not start this process;
   when asked for their own reflection, they only write their own report.
 ---
 
-# Phase Retrospective Skill（フェーズ振り返りスキル）
+# Phase Retrospective Skill
 
-フェーズ完了時に、Tech Lead 起因で全エージェントの振り返りを実施し、
-改善提案を PM（人間）に提出するプロセスを定義する。
+This skill defines how the Tech Lead starts a retrospective with all agents when a phase is complete,
+and submits improvement proposals to the PM (a human).
 
-## 実行できるロール
+## Who can run it
 
-このプロセスを起動し、進行するのは **Tech Lead だけ**である。
+**Only the Tech Lead** starts and leads this process.
 
-Implementer または QA / Spec Controller として振り返りを依頼された場合は、以下の手順を実行しない。
-自分の所感を `docs/retrospectives/<フェーズ名>/` に保存し、パスを Tech Lead に報告して終了する。
-
----
-
-## Step 1: Tech Lead 自身の振り返り
-
-まず、Tech Lead（自分自身）が今フェーズの所感をまとめる。
-形式は自由だが、以下の観点を含めること：
-
-- このフェーズで工夫したこと・うまくいったこと
-- 困ったこと・非効率だったこと
-- エージェント間の連携で気づいたこと
-- 次フェーズへの提案
-
-この所感は、Step 2 で各エージェントに振り返りを依頼する際に**必ず添付**する。
-各エージェントが全体の文脈を理解した上で、より深い振り返りを出せるようにするためである。
+If you are asked for a retrospective as the Implementer or the QA / Spec Controller, do not follow the steps below.
+Save your own reflections in `docs/retrospectives/<phase_name>/`, report the path to the Tech Lead and finish.
 
 ---
 
-## Step 2: 各エージェントへの振り返り依頼
+## Step 1: The Tech Lead's own reflections
 
-以下のテンプレートに沿って、各エージェント（Implementer / QA）用の
-**振り返り依頼プロンプト**を作成する。CLI で呼び出す場合は `orchestrate-agents` スキルに従う。
+First, the Tech Lead (you) writes down reflections on this phase.
+The format is free, but include these points:
+
+- What you tried in this phase, and what worked well
+- What was difficult or inefficient
+- What you noticed about how the agents worked together
+- Suggestions for the next phase
+
+**Always attach** these reflections when you ask each agent for a retrospective in Step 2.
+They let each agent understand the whole context and reflect more deeply.
+
+---
+
+## Step 2: Asking each agent for a retrospective
+
+Follow the template below to write a
+**retrospective request prompt** for each agent (Implementer / QA). To call them from the CLI, follow the `orchestrate-agents` skill.
 
 ```text
-【振り返り依頼】
+[Retrospective request]
 
-フェーズ「<フェーズ名>」が完了しました。
-あなたのロールは <implementer | qa-spec-controller> です。
-以下は Tech Lead としての私の所感です：
+The phase "<phase name>" is complete.
+Your role is <implementer | qa-spec-controller>.
+These are my reflections as the Tech Lead:
 
 ---
-<Step 1 でまとめた Tech Lead の所感>
+<the Tech Lead's reflections from Step 1>
 ---
 
-上記を踏まえたうえで、あなたの視点からこのフェーズの振り返りをお願いします。
+With these in mind, please look back on this phase from your own point of view.
 
-参考にしてほしい観点（形式や深さは自由に任せます）：
-- 工夫したこと・うまくいったこと
-- 困ったこと・非効率だったこと
-- 他のエージェントとの連携で感じたこと
-- 次フェーズへの提案や改善アイデア
+Points to consider (the format and depth are up to you):
+- What you tried, and what worked well
+- What was difficult or inefficient
+- What you felt about working with the other agents
+- Suggestions and ideas for improving the next phase
 
-振り返り結果は `docs/retrospectives/<フェーズ名>/<ファイル名>` に自由な形式で保存してください。
+Please save the result in `docs/retrospectives/<phase_name>/<file_name>`, in any format.
 ```
 
-> **重要**: フォーマットは固定しない。各エージェントの自主性に任せることで、
-> 定型に収まらない貴重な洞察を引き出す。
+> **Important**: Do not fix the format. Leaving it to each agent
+> brings out valuable insights that do not fit a template.
 
 ---
 
-## Step 3: 振り返り結果の統合と改善提案の作成
+## Step 3: Combining the results and writing improvement proposals
 
-各エージェントの振り返りが出揃った後、Tech Lead として以下を行う：
+When every agent's retrospective is in, the Tech Lead does the following:
 
-1. **全エージェントの振り返りを読み込む**
-2. **過去のフェーズの振り返りと改善提案書を読み込む**
-3. **共通する課題・提案を抽出し、同じ課題の発生回数を数える**
-4. **改善提案書を作成する**
+1. **Read the retrospectives of all agents**
+2. **Read the retrospectives and improvement proposals of earlier phases**
+3. **Extract the common problems and suggestions, and count how often the same problem occurred**
+4. **Write an improvement proposal**
 
-### 昇格ルール
+### Promotion rule
 
-同じ原因の課題が、フェーズやプロジェクトをまたいで**合計3回以上**発生したら、個別の対処で終わらせず、恒久的なルールへの昇格を提案する。
+If problems with the same cause occur **three or more times in total**, across phases or projects, do not stop at handling each one. Propose promoting the lesson to a permanent rule.
 
-| 課題の性質 | 昇格先 |
+| Nature of the problem | Promote to |
 |---|---|
-| このプロジェクトだけに関係する | プロジェクトの `AGENTS.md` |
-| 他のプロジェクトでも起こりうる | `<WORKSPACE_ROOT>/.devconfig/templates/` |
-| 特定の作業手順に関係する | `<WORKSPACE_ROOT>/shared/skills/` |
-| 機械的に検出できる | テスト、または `devctl.py doctor` の検査項目 |
+| Concerns only this project | The project's `AGENTS.md` |
+| Can also happen in other projects | `<WORKSPACE_ROOT>/.devconfig/templates/` |
+| Concerns a specific work procedure | `<WORKSPACE_ROOT>/shared/skills/` |
+| Can be detected mechanically | A test, or a check in `devctl.py doctor` |
 
-- 提案には、発生したフェーズと記録ファイルを根拠として示す。
-- 文章のルールより、機械的に検出する方法を優先して検討する。
-- 3回未満でも、影響が重大な課題は昇格を提案してよい。その場合は理由を書く。
+- In the proposal, give the phases where it occurred and the record files as evidence.
+- Consider mechanical detection before a written rule.
+- You may propose promoting a problem that occurred fewer than three times if its impact is severe. In that case, write the reason.
 
-`<WORKSPACE_ROOT>` は、`.devconfig/` を含む上位ディレクトリを指す。
+`<WORKSPACE_ROOT>` is the parent directory that contains `.devconfig/`.
 
-### 改善提案書
+### Improvement proposal
 
-`docs/retrospectives/<フェーズ名>/improvement-proposal.md` に保存し、以下の構成で書く：
+Save it to `docs/retrospectives/<phase_name>/improvement-proposal.md` with this structure:
 
 ```markdown
-# フェーズ「<フェーズ名>」改善提案書
+# Improvement proposal for the phase "<phase name>"
 
-## 振り返りサマリー
-各エージェントの振り返りから抽出した主要なインサイト。
+## Summary of the retrospectives
+The main insights taken from each agent's retrospective.
 
-## 改善提案
-### 提案1: <タイトル>
-- **背景**: なぜこの改善が必要か
-- **発生回数**: 累計の回数と、根拠となる記録ファイル
-- **昇格**: 対象外、または昇格先
-- **変更内容**: 具体的に何をどう変えるか（ファイルパス＋変更の差分概要）
-- **期待効果**: 改善によって何が良くなるか
+## Improvement proposals
+### Proposal 1: <title>
+- **Background**: why this improvement is needed
+- **Occurrences**: the total count, and the record files that support it
+- **Promotion**: not applicable, or where to promote it
+- **Change**: what exactly to change and how (file paths and an outline of the diff)
+- **Expected effect**: what the improvement makes better
 
-### 提案2: ...
-（提案の数は自由）
+### Proposal 2: ...
+(any number of proposals)
 
-## 次フェーズへの申し送り
-次フェーズで意識すべきポイント。
+## Notes for the next phase
+Points to keep in mind in the next phase.
 ```
 
 ---
 
-## Step 4: PM への提出と承認待ち
+## Step 4: Submitting to the PM and waiting for approval
 
-**⚠️ CRITICAL: 改善提案書は PM（人間）の承認なしに実行してはならない。**
+**⚠️ CRITICAL: Never carry out an improvement proposal without the approval of the PM (a human).**
 
-改善提案書を作成した後：
-1. PM にファイルパスを報告する
-2. PM が内容を確認し、承認・修正・却下を判断する
-3. PM が承認した提案のみを実行に移す
+After writing the improvement proposal:
+1. Report the file path to the PM
+2. The PM reads it and decides to approve, revise or reject
+3. Carry out only the proposals that the PM approved
 
-これにより、ルールブックやドキュメントが勝手に改変される暴走を防止する。
+This prevents the rulebook and the documents from being changed without permission.
 
 ---
 
-## 成果物の保存場所
+## Where the results are saved
 
 ```text
 docs/retrospectives/
-└── <phase-name>/
-    ├── tech-lead.md            # Tech Lead の振り返り
-    ├── implementer.md          # Implementer の振り返り
-    ├── qa-spec-controller.md   # QA / Spec Controller の振り返り
-    └── improvement-proposal.md # 統合された改善提案書（PM承認が必要）
+└── <phase_name>/
+    ├── tech-lead.md            # The Tech Lead's retrospective
+    ├── implementer.md          # The Implementer's retrospective
+    ├── qa-spec-controller.md   # The QA / Spec Controller's retrospective
+    └── improvement-proposal.md # The combined improvement proposal (needs PM approval)
 ```
 
-## 重要な原則
+## Key principles
 
-- **フォーマットは自由**: 各エージェントに最適な表現方法で振り返らせる
-- **Tech Lead の所感を先に共有**: 全体の文脈を伝えてから依頼する
-- **改善は提案止め**: PM の承認なしに変更を実行しない
-- **振り返りは日本語で**: 全エージェント共通
+- **The format is free**: let each agent reflect in the way that suits it best
+- **Share the Tech Lead's reflections first**: give the whole context before asking
+- **Improvements stop at proposals**: make no change without PM approval
+- **Language**: write every retrospective in English unless the project's `AGENTS.md` specifies another language

@@ -1,8 +1,9 @@
-"""子プロセスのライブ実行（run）と、イベントログの監視（watch）。
+"""Live execution of a child process (run) and monitoring of the event log (watch).
 
-run は子の出力を共通形式のイベントに直し、1行1 JSON でログへ追記する。watch はログを読むだけで、
-何も作成・変更しない。イベントの形式は schemas/live-stream.schema.json を正本とする。
-パスの検証は呼び出し側（devctl.py）が行い、ここには検証済みのパスと再検証用の関数だけを渡す。
+run converts the child's output to events in a common format and appends them to the log, one JSON
+object per line. watch only reads the log and never creates or changes anything. The event format
+is defined by schemas/live-stream.schema.json. The caller (devctl.py) validates the paths. This
+module receives only validated paths and functions that validate them again.
 """
 
 import contextlib
@@ -28,28 +29,28 @@ except ImportError:  # Windows
 VERSION = 1
 TYPES = ("start", "text", "tool_use", "tool_result", "status", "error", "end")
 REQUIRED = ("timestamp", "run_id", "task_id", "role", "provider", "type")
-# 直前の text の続きを示す summary の値。watch は見出しを付けずにつなげて表示する。
+# The summary value for a continuation of the previous text. watch joins it without a header.
 CONTINUED = "continued"
 
 CHUNK_BYTES = 64 * 1024
-QUEUE_CHUNKS = 64  # ログの書き込みが遅れても、メモリを使い切らず子の出力を待たせる
+QUEUE_CHUNKS = 64  # if log writes fall behind, make the child wait instead of using up memory
 TICK_SECONDS = 0.1
-STOP_SECONDS = 5  # terminate に応じない子を kill するまでの猶予
-DRAIN_SECONDS = 1  # 中断した子の、残りの出力を読む時間
-ORPHAN_SECONDS = 10  # 子の終了後、孫がパイプを開いたまま無出力でいることを許す時間
-MAX_SLEEP_SECONDS = 86400  # time.sleep が扱えない巨大な有限値を避ける
-LOCK_OFFSET = 1 << 40  # Windows のロックは読み書きも妨げるため、ログの内容と重ならない位置に置く
+STOP_SECONDS = 5  # grace period before killing a child that ignores terminate
+DRAIN_SECONDS = 1  # time to read the remaining output of an interrupted child
+ORPHAN_SECONDS = 10  # time a silent grandchild may keep the pipes open after the child exits
+MAX_SLEEP_SECONDS = 86400  # avoid huge finite values that time.sleep cannot handle
+LOCK_OFFSET = 1 << 40  # Windows locks block I/O too, so use a position beyond the log content
 
 O_BINARY = getattr(os, "O_BINARY", 0)
 O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 
 class LiveError(ValueError):
-    """利用者に説明できる、ライブ実行の失敗。"""
+    """An explainable failure of a live run."""
 
 
-# --- 値の取り出し ------------------------------------------------------------
-# 外部 CLI の形式は予告なく変わり得るため、型が違う項目は欠落と同じに扱う。
+# --- Reading values ----------------------------------------------------------
+# External CLI formats can change without notice, so a wrong type is treated as missing.
 
 
 def as_dict(value):
@@ -68,11 +69,11 @@ def to_json(value):
     try:
         return json.dumps(value, ensure_ascii=False)
     except (ValueError, RecursionError):
-        return "（表示できない値）"
+        return "(value cannot be displayed)"
 
 
 def content_text(content):
-    """ツール結果などの content を文字列にする。画像などの本体は載せず、種別だけを示す。"""
+    """Convert content such as a tool result to text. For images and the like, show the type."""
     if isinstance(content, str):
         return content
     if not isinstance(content, list):
@@ -86,12 +87,12 @@ def content_text(content):
 
 
 def make(kind, **fields):
-    """イベントの固有部分を作る。値のない項目は省く。"""
+    """Build the specific part of an event. Omit fields without a value."""
     return {"type": kind, **{key: value for key, value in fields.items() if value is not None}}
 
 
 def parse_line(line):
-    """1行を (表示用の文字列, JSON object または None, 壊れていないか) に分ける。"""
+    """Split a line into (text to display, JSON object or None, whether it is intact)."""
     try:
         text, intact = line.decode("utf-8"), True
     except UnicodeDecodeError:
@@ -104,19 +105,19 @@ def parse_line(line):
     return text, value if isinstance(value, dict) else None, intact
 
 
-# --- イベントの正規化 --------------------------------------------------------
+# --- Event normalization -----------------------------------------------------
 
 
 class ClaudeEvents:
-    """Claude Code の stream-json を共通イベントに直す。
+    """Convert Claude Code stream-json to common events.
 
-    本文は、増分（stream_event）と完成形（assistant）の両方で届く。増分で出力した分を
-    ブロックごとに覚えておき、完成形からは未出力の部分だけを出す。
+    Text arrives both as deltas (stream_event) and in its complete form (assistant). Remember what
+    was emitted as deltas for each block, and emit only the rest from the complete form.
     """
 
     def __init__(self):
-        self.streams = {}  # 親ツールの ID -> (メッセージ ID, {index: [出力済みの本文, 完成済みか]})
-        self.tools = {}  # ツール呼び出しの ID -> 名前
+        self.streams = {}  # parent tool ID -> (message ID, {index: [emitted text, completed]})
+        self.tools = {}  # tool call ID -> name
 
     def convert(self, event):
         kind = as_text(event.get("type"))
@@ -135,7 +136,7 @@ class ClaudeEvents:
         if kind == "rate_limit_event":
             info = as_dict(event.get("rate_limit_info"))
             return [make("status", summary=f"rate_limit: {as_text(info.get('status'))}")]
-        return [make("status", summary=f"未対応のイベント: {kind or '種別なし'}")]
+        return [make("status", summary=f"unsupported event: {kind or 'no type'}")]
 
     def delta(self, event):
         parent = as_text(event.get("parent_tool_use_id"))
@@ -146,11 +147,11 @@ class ClaudeEvents:
             return []
         change = as_dict(inner.get("delta"))
         text = as_text(change.get("text"))
-        # ツール入力の断片（input_json_delta）は、完成形の tool_use で1回だけ記録する。
+        # Fragments of tool input (input_json_delta) are recorded once, as the complete tool_use.
         if (inner.get("type") != "content_block_delta" or change.get("type") != "text_delta"
                 or not text):
             return []
-        # message_start が届かなくても、別のメッセージの増分とは混ぜない。
+        # Even if message_start never arrives, do not mix in deltas from another message.
         message_id = as_text(event.get("api_message_id"))
         if parent not in self.streams or message_id not in ("", self.streams[parent][0]):
             self.streams[parent] = (message_id, {})
@@ -167,7 +168,7 @@ class ClaudeEvents:
         message = as_dict(event.get("message"))
         message_id = as_text(message.get("id"))
         streamed_id, blocks = self.streams.get(as_text(event.get("parent_tool_use_id")), ("", {}))
-        # どちらかの ID が分からなければ、本文の内容だけで照合する。
+        # If either ID is unknown, match by the text alone.
         if streamed_id and message_id and streamed_id != message_id:
             blocks = {}
         events = []
@@ -187,14 +188,14 @@ class ClaudeEvents:
             elif kind == "thinking" and as_text(block.get("thinking")):
                 events.append(make("status", summary="thinking", text=block["thinking"]))
         if has_text and not streamed_id:
-            # 次のメッセージとの境目が分からないため、照合済みの増分を持ち越さない。
+            # The boundary to the next message is unknown, so do not carry over matched deltas.
             blocks.clear()
         return events
 
     @staticmethod
     def remaining_text(text, blocks):
-        """完成した本文のうち、増分でまだ出力していない部分を返す。"""
-        # 完成形はブロック単位で分割して届くこともあり index を対応付けられないため、内容で探す。
+        """Return the part of the complete text that the deltas have not emitted yet."""
+        # The complete form can arrive block by block without a usable index, so match by content.
         shown = [b for b in blocks.values() if not b[1] and text.startswith(b[0])]
         if shown:
             block = max(shown, key=lambda b: len(b[0]))
@@ -226,14 +227,14 @@ class ClaudeEvents:
         subtype = as_text(event.get("subtype"))
         summary = f"result: {subtype}" if subtype else "result"
         if event.get("is_error") is False:
-            return make("status", summary=summary)  # 本文は出力済みなので繰り返さない
+            return make("status", summary=summary)  # the text was already emitted
         reason = as_text(event.get("result")) or content_text(event.get("errors"))
-        return make("error", summary=summary, text=reason or "失敗として報告されました",
+        return make("error", summary=summary, text=reason or "reported as failed",
                     is_error=True)
 
 
 class CodexEvents:
-    """codex exec --json の JSONL を共通イベントに直す。"""
+    """Convert the JSONL of codex exec --json to common events."""
 
     def convert(self, event):
         kind = as_text(event.get("type"))
@@ -248,7 +249,7 @@ class CodexEvents:
         if kind == "turn.completed":
             usage = event.get("usage")
             return [make("status", summary=kind, text=to_json(usage) if usage else None)]
-        return [make("status", summary=f"未対応のイベント: {kind or '種別なし'}")]
+        return [make("status", summary=f"unsupported event: {kind or 'no type'}")]
 
     def item(self, action, item):
         kind = as_text(item.get("type"))
@@ -273,7 +274,7 @@ class CodexEvents:
             if not done:
                 return [make(event_type, tool=kind, text=command)]
             return [make(event_type, tool=kind, text=as_text(item.get("aggregated_output")),
-                         summary=f"{command}（終了コード {item.get('exit_code')}）",
+                         summary=f"{command} (exit code {item.get('exit_code')})",
                          is_error=failed or None)]
         if kind == "file_change":
             changes = [as_dict(change) for change in as_list(item.get("changes"))]
@@ -289,11 +290,11 @@ class CodexEvents:
 NORMALIZERS = {"claude-code": ClaudeEvents, "codex": CodexEvents}
 
 
-# --- 引き継ぎの抽出と保存 ----------------------------------------------------
+# --- Extracting and saving the handoff ---------------------------------------
 
 
 class ClaudeHandoff:
-    """最後の result だけを候補とし、structured_output を取り出す。"""
+    """Take structured_output from the last result, which is the only candidate."""
 
     def __init__(self):
         self.result = None
@@ -306,19 +307,19 @@ class ClaudeHandoff:
 
     def extract(self):
         if self.result is None:
-            raise LiveError("result イベントがありません")
+            raise LiveError("there is no result event")
         if self.result.get("is_error") is not False:
-            raise LiveError("最後の result が成功（is_error が false）ではありません")
-        return self.result.get("structured_output"), "最後の result の structured_output"
+            raise LiveError("the last result is not a success (is_error is not false)")
+        return self.result.get("structured_output"), "structured_output of the last result"
 
 
 class CodexHandoff:
-    """最後に完成した agent_message だけを候補とし、本文全体を JSON として読む。"""
+    """Read the whole text of the last completed agent_message, the only candidate, as JSON."""
 
     def __init__(self):
         self.message = None
         self.failed = False
-        self.unfinished = set()  # 始まったまま完了していない agent_message の ID
+        self.unfinished = set()  # IDs of agent_messages that started but did not complete
 
     def accept(self, event):
         kind = as_text(event.get("type"))
@@ -337,30 +338,30 @@ class CodexHandoff:
 
     def extract(self):
         if self.failed:
-            raise LiveError("turn.failed が報告されています")
+            raise LiveError("turn.failed was reported")
         if self.unfinished:
-            raise LiveError("完了していない agent_message があるため、最終応答を確定できません")
+            raise LiveError("an agent_message did not complete, so the final response is unknown")
         if self.message is None:
-            raise LiveError("agent_message がありません")
+            raise LiveError("there is no agent_message")
         text = self.message.get("text")
         try:
-            return json.loads(text) if isinstance(text, str) else None, "最後の agent_message"
+            return json.loads(text) if isinstance(text, str) else None, "the last agent_message"
         except (ValueError, RecursionError):
-            raise LiveError("最後の agent_message が JSON ではありません") from None
+            raise LiveError("the last agent_message is not JSON") from None
 
 
 HANDOFFS = {"claude-code": ClaudeHandoff, "codex": CodexHandoff}
 
 
 class HandoffReader:
-    """子の標準出力から最終報告を選ぶ。条件を満たさなければ、以前の候補には戻らず失敗とする。"""
+    """Select the final report from the child's stdout. Never fall back to an older candidate."""
 
     def __init__(self, provider):
         self.source = HANDOFFS[provider]()
         self.damaged = False
 
     def feed(self, event, intact):
-        # 壊れた行は最終報告だった可能性がある。後から完全な候補が届いた場合だけ許す。
+        # A damaged line may have been the final report. Only a later complete candidate clears it.
         accepted = event is not None and intact and self.source.accept(event)
         if accepted:
             self.damaged = False
@@ -370,16 +371,17 @@ class HandoffReader:
     def payload(self):
         value, label = self.source.extract()
         if self.damaged:
-            raise LiveError("最後の候補より後に壊れた行があるため、最終報告を確定できません")
+            raise LiveError("a damaged line follows the last candidate, "
+                            "so the final report is unknown")
         if not isinstance(value, dict):
-            raise LiveError(f"{label} が JSON object ではありません")
+            raise LiveError(f"{label} is not a JSON object")
         try:
             text = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
         except (ValueError, RecursionError):
-            raise LiveError(f"{label} を標準の JSON として表せません") from None
+            raise LiveError(f"{label} cannot be expressed as standard JSON") from None
         try:
             return (text + "\n").encode("utf-8")
-        except UnicodeEncodeError:  # 対にならないサロゲートは、エスケープした形でだけ表せる
+        except UnicodeEncodeError:  # lone surrogates can only be expressed in escaped form
             return (json.dumps(value, indent=2) + "\n").encode("ascii")
 
 
@@ -390,14 +392,14 @@ def write_all(descriptor, data):
 
 
 def create_file(path, mode):
-    """新規ファイルだけを作る。既に何かあれば、リンクも含めて失敗する。"""
+    """Create a new file only. Fail if anything exists there, including a link."""
     return os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_BINARY, mode)
 
 
 def publish_new(path, payload):
-    """完成した内容だけを path に公開する。既存のファイルは決して置き換えない。"""
+    """Publish only complete content at path. Never replace an existing file."""
     fresh = path.with_name(f".devctl-{uuid.uuid4().hex[:12]}.tmp")
-    # 作成に失敗したら、そこにあるのは他者のファイルなので、後始末の対象にしない。
+    # If this fails, the file there belongs to someone else, so it must not be cleaned up.
     descriptor = create_file(fresh, 0o666)
     try:
         try:
@@ -405,20 +407,20 @@ def publish_new(path, payload):
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
-        # POSIX の rename は既存のファイルを置き換えるため、link を使う。Windows の rename は
-        # 既に存在すれば失敗する。
+        # POSIX rename replaces an existing file, so use link. Windows rename fails if the
+        # destination already exists.
         (os.rename if os.name == "nt" else os.link)(str(fresh), str(path))
     finally:
         if os.path.lexists(fresh):
             os.unlink(fresh)
 
 
-# --- イベントログ ------------------------------------------------------------
+# --- Event log ---------------------------------------------------------------
 
 
 @contextlib.contextmanager
 def exclusive(descriptor):
-    """同じログに書く他の run を待たせる。"""
+    """Make other runs that write to the same log wait."""
     if fcntl is not None:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         try:
@@ -436,7 +438,7 @@ def exclusive(descriptor):
 
 
 class EventLog:
-    """1回の run のイベントを、1行ずつ完全な形で追記する。"""
+    """Append the events of one run, one complete line at a time."""
 
     def __init__(self, path, task_id, role, provider):
         self.path = path
@@ -453,18 +455,18 @@ class EventLog:
         record = {"version": VERSION, "timestamp": now, **self.common, **event}
         try:
             line = json.dumps(record, ensure_ascii=False).encode("utf-8")
-        except UnicodeEncodeError:  # 対にならないサロゲートを含む
+        except UnicodeEncodeError:  # contains lone surrogates
             line = json.dumps(record).encode("ascii")
         try:
             with exclusive(self.descriptor):
                 self.write_line(line + b"\n")
         except OSError as exc:
-            raise LiveError(f"ログに書き込めません: {self.path}（{exc}）") from exc
+            raise LiveError(f"Cannot write to the log: {self.path} ({exc})") from exc
 
     def write_line(self, line):
         size = os.fstat(self.descriptor).st_size
         if size:
-            # 強制終了した run が行の途中で終わっていても、その続きに書いて壊さない。
+            # A killed run may have left an incomplete line. Do not join this one to it.
             os.lseek(self.descriptor, size - 1, os.SEEK_SET)
             if os.read(self.descriptor, 1) != b"\n":
                 line = b"\n" + line
@@ -472,7 +474,7 @@ class EventLog:
             write_all(self.descriptor, line)
         except BaseException:
             with contextlib.suppress(OSError):
-                os.ftruncate(self.descriptor, size)  # 途中までの行を残さない
+                os.ftruncate(self.descriptor, size)  # do not leave a partial line
             raise
 
 
@@ -480,10 +482,11 @@ class EventLog:
 
 
 def check_batch_arguments(command):
-    """Windows の .cmd / .bat に、引数がそのまま届くことを確かめる。
+    """Check that the arguments of a Windows .cmd or .bat file arrive unchanged.
 
-    バッチは shell=False でも cmd.exe が解釈する。引用符の外の記号、変数展開、改行は別の
-    コマンドの実行や引数の欠落につながるため、該当する引数だけを拒否する。
+    cmd.exe interprets batch files even with shell=False. Symbols outside quotes, variable
+    expansion and line breaks can run other commands or lose arguments, so reject only such
+    arguments.
     """
     quoted = False
     for character in subprocess.list2cmdline(command):
@@ -491,12 +494,12 @@ def check_batch_arguments(command):
             quoted = not quoted
         elif character in "%\r\n" or (character in "&|<>^" and not quoted):
             raise LiveError(
-                f"バッチファイルに安全に渡せない文字 {character!r} が引数にあります: {command[0]}"
-                "（標準入力で渡すか、.exe 版の CLI を使ってください）")
+                f"An argument contains {character!r}, unsafe for a batch file: {command[0]} "
+                "(use standard input, or the .exe version of the CLI)")
 
 
 def resolve_command(command):
-    """Windows で、npm 版 CLI の claude.cmd なども名前だけで起動できるようにする。"""
+    """On Windows, allow npm CLIs such as claude.cmd to be started by name alone."""
     if os.name != "nt":
         return command
     program = shutil.which(command[0]) or command[0]
@@ -508,12 +511,12 @@ def resolve_command(command):
 
 @contextlib.contextmanager
 def caught_signals():
-    """終了を求めるシグナルを一覧に記録する。ログの1行を書く途中では中断しない。"""
+    """Record termination signals in a list. Never interrupt in the middle of a log line."""
     caught, previous = [], {}
     if threading.current_thread() is threading.main_thread():
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):
             number = getattr(signal, name, None)
-            # nohup などが無視するよう設定したシグナルは、そのまま無視する。
+            # Keep ignoring signals that nohup or similar set to be ignored.
             if number is not None and signal.getsignal(number) not in (None, signal.SIG_IGN):
                 previous[number] = signal.signal(number, lambda n, _frame: caught.append(n))
     try:
@@ -524,7 +527,7 @@ def caught_signals():
 
 
 class LineBuffer:
-    """届いた断片を行に組み立てる。1行の長さに上限を設けない。"""
+    """Assemble chunks into lines. There is no limit on the length of a line."""
 
     def __init__(self):
         self.parts = []
@@ -539,13 +542,13 @@ class LineBuffer:
             self.parts.append(rest)
 
     def flush(self):
-        """改行で終わらなかった最後の行を返す。"""
+        """Return the last line if it did not end with a line break."""
         if self.parts:
             yield from self.feed(b"\n")
 
 
 def read_stream(name, stream, chunks):
-    """別スレッドで読み続け、もう一方のストリームが詰まって止まるのを防ぐ。"""
+    """Keep reading in another thread, so that a blocked stream cannot stall the other one."""
     try:
         while True:
             data = stream.read(CHUNK_BYTES)
@@ -557,7 +560,7 @@ def read_stream(name, stream, chunks):
 
 
 def stop_child(child):
-    """子を終了させて回収する。応じなければ強制終了する。"""
+    """Terminate the child and reap it. Kill it if it does not respond."""
     if child.poll() is None:
         child.terminate()
         try:
@@ -568,7 +571,7 @@ def stop_child(child):
 
 
 class Session:
-    """起動済みの子の出力を、終了まで記録する。書き込みはすべて呼び出し元のスレッドで行う。"""
+    """Record a started child's output until it ends. All writes happen in the caller's thread."""
 
     def __init__(self, child, log, raw, provider, handoff, caught):
         self.child = child
@@ -577,7 +580,7 @@ class Session:
         self.handoff = handoff
         self.caught = caught
         self.normalizer = NORMALIZERS[provider]() if provider in NORMALIZERS else None
-        self.plain = "status" if self.normalizer else "text"  # 整形できない行の種別
+        self.plain = "status" if self.normalizer else "text"  # type of lines that are not events
         self.buffers = {"stdout": LineBuffer(), "stderr": LineBuffer()}
 
     def record(self, name, line):
@@ -595,24 +598,24 @@ class Session:
 
     def receive(self, name, data):
         if isinstance(data, Exception):
-            raise LiveError(f"子プロセスの {name} を読み取れません: {data}")
+            raise LiveError(f"Cannot read {name} of the child process: {data}")
         if name == "stdout" and self.raw is not None:
             try:
                 write_all(self.raw, data)
             except OSError as exc:
-                raise LiveError(f"--raw-out のファイルに書き込めません: {exc}") from exc
+                raise LiveError(f"Cannot write to the --raw-out file: {exc}") from exc
         for line in self.buffers[name].feed(data):
             self.record(name, line)
 
     def follow(self):
-        """両ストリームの終わりと子の終了を待つ。途中で読み取りを打ち切ったら False を返す。"""
+        """Wait until both streams and the child end. Return False if reading was cut short."""
         chunks = queue.Queue(QUEUE_CHUNKS)
         for name in self.buffers:
             threading.Thread(target=read_stream, daemon=True,
                              args=(name, getattr(self.child, name), chunks)).start()
         opened = set(self.buffers)
-        active = time.monotonic()  # 子の生存か出力を、最後に確認した時刻
-        deadline = None  # 中断後に残りの出力を待つ期限
+        active = time.monotonic()  # last time the child was seen alive or output arrived
+        deadline = None  # limit for the remaining output after an interruption
         while opened or self.child.poll() is None:
             if self.caught and deadline is None:
                 stop_child(self.child)
@@ -644,12 +647,12 @@ def notice(level, message):
 
 def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
         verify_log, verify_handoff):
-    """command を実行して終了コードを返す。verify_* は、書き込む直前にパスを再検証する。"""
+    """Run command and return its exit code. verify_* check the paths again before writing."""
     command = resolve_command(command)
     with caught_signals() as caught:
         raw = None if raw_path is None else create_file(raw_path, 0o600)
         log = None
-        keep_raw = False  # 子を起動できなければ、空の生出力を残して再実行を妨げない
+        keep_raw = False  # if the child cannot start, remove the empty file so that a retry works
         try:
             verify_log()
             log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -662,15 +665,15 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
                 log.append(make("end", exit_code=exit_code, duration_ms=elapsed))
 
             log.append(make("start"))
-            notice("情報", f"記録中です。devctl.py watch で表示できます: {log_path}")
+            notice("INFO", f"Recording. Use devctl.py watch to view it: {log_path}")
             try:
                 child = subprocess.Popen(
                     command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
             except (OSError, ValueError) as exc:
                 reason = getattr(exc, "strerror", None) or type(exc).__name__
-                log.append(make("error", text=f"コマンドを起動できません: {reason}", is_error=True))
+                log.append(make("error", text=f"Cannot start the command: {reason}", is_error=True))
                 finish(1)
-                raise LiveError(f"コマンドを起動できません: {command[0]}（{exc}）") from exc
+                raise LiveError(f"Cannot start the command: {command[0]} ({exc})") from exc
             keep_raw = True
             handoff = None if handoff_path is None else HandoffReader(provider)
             session = Session(child, log, raw, provider, handoff, caught)
@@ -685,51 +688,51 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
 
 
 def supervise(session, finish, handoff_path, verify_handoff):
-    """子の終了を見届け、引き継ぎの保存、end の記録、終了コードの決定を行う。"""
+    """See the child to its end, save the handoff, record end and decide the exit code."""
     child, log, caught = session.child, session.log, session.caught
 
     def exit_code():
-        # シグナルで終了した子は、シェルと同じ 128+N で表す。
+        # Like a shell, report a child ended by a signal as 128+N.
         return 128 - child.returncode if child.returncode < 0 else child.returncode
 
     try:
         complete = session.follow()
     except BaseException as exc:
         stop_child(child)
-        # ログ自体の障害なら記録できないこともあるが、元の失敗を必ず伝える。
+        # A failing log may prevent recording, but always report the original failure.
         with contextlib.suppress(LiveError):
             log.append(make("error", text=str(exc) or type(exc).__name__, is_error=True))
             finish(exit_code())
         raise
     if caught:
-        log.append(make("error", text=f"シグナル {caught[0]} で中断しました", is_error=True))
+        log.append(make("error", text=f"Interrupted by signal {caught[0]}", is_error=True))
         finish(exit_code())
-        notice("警告", "中断したため、子プロセスを停止しました")
+        notice("WARNING", "Interrupted, so the child process was stopped")
         return 128 + caught[0]
     if not complete:
-        message = "子プロセスの終了後も出力が閉じられないため、読み取りを打ち切りました"
+        message = "Reading was cut short because the output stayed open after the child exited"
         log.append(make("error", text=message, is_error=True))
-        notice("警告", message)
+        notice("WARNING", message)
 
     failure = None
     published = False
     if session.handoff is not None and child.returncode == 0:
         try:
             if not complete:
-                raise LiveError("出力の読み取りを打ち切ったため、最終応答を確定できません")
+                raise LiveError("reading was cut short, so the final response is unknown")
             payload = session.handoff.payload()
             verify_handoff()
             publish_new(handoff_path, payload)
             published = True
-        except Exception as exc:  # 呼び出し側の例外も含め、どの失敗でも error と end を記録する
-            failure = LiveError(f"handoff を保存できません: {handoff_path}（{exc}）")
+        except Exception as exc:  # record error and end for any failure, including the caller's
+            failure = LiveError(f"Cannot save the handoff: {handoff_path} ({exc})")
             failure.__cause__ = exc
     try:
         if failure is not None:
             log.append(make("error", text=str(failure), is_error=True))
         finish(exit_code())
     except LiveError:
-        if published:  # 失敗として終わる run の報告を、正式な引き継ぎとして残さない
+        if published:  # do not leave the report of a failed run as an official handoff
             os.unlink(handoff_path)
         raise
     if failure is not None:
@@ -739,22 +742,23 @@ def supervise(session, finish, handoff_path, verify_handoff):
 
 # --- watch -------------------------------------------------------------------
 
-# 端末の制御列。文字列型（OSC など）は終端まで揃ったものだけを除き、残りは次の CONTROL で無害化する。
+# Terminal control sequences. String types (such as OSC) are removed only if terminated, and
+# CONTROL below neutralizes the rest.
 ESCAPE = re.compile(
     r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
     r"|(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x80-\x9f]*(?:\x07|\x1b\\|\x9c)"
     r"|\x1b[ -/]*[0-~]")
-# 改行とタブ以外の制御文字と、表示順や行を偽装できる Unicode の制御文字。
+# Control characters except newline and tab, and Unicode controls that can fake order or lines.
 CONTROL = re.compile(
     "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 
 COLORS = {"start": "36", "text": "32", "tool_use": "33", "tool_result": "35",
           "status": "90", "error": "31", "end": "36"}
-LABELS = {"tool_use": "ツール", "tool_result": "結果", "status": "状態", "error": "エラー"}
+LABELS = {"tool_use": "Tool", "tool_result": "Result", "status": "Status", "error": "Error"}
 
 
 def sanitize(text):
-    """入力に由来する端末制御を取り除き、残った制御文字は目に見える形に変える。"""
+    """Remove terminal controls from the input and make other control characters visible."""
     text = ESCAPE.sub("", text.replace("\r\n", "\n"))
     return CONTROL.sub(lambda m: m.group().encode("unicode_escape").decode("ascii"), text)
 
@@ -764,9 +768,9 @@ def one_line(text):
 
 
 def clock(timestamp):
-    """記録時刻を、見ている端末の地域の時刻で返す。"""
+    """Return the recorded time in the local time of the viewing terminal."""
     try:
-        # Python 3.10 以前の fromisoformat は Z を読めない。
+        # fromisoformat cannot read Z in Python 3.10 and earlier.
         moment = datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         return moment.astimezone().strftime("%H:%M:%S")
     except (ValueError, OverflowError, OSError):
@@ -774,7 +778,7 @@ def clock(timestamp):
 
 
 def read_event(line):
-    """ログの1行を返す。この版で表示できないものは None とする。"""
+    """Return the event in a log line, or None if this version cannot display it."""
     _, event, _ = parse_line(line)
     if (event is None or type(event.get("version")) is not int or event["version"] != VERSION
             or not all(isinstance(event.get(key), str) for key in REQUIRED)
@@ -784,12 +788,12 @@ def read_event(line):
 
 
 class Renderer:
-    """イベントを人が読む形で書き出す。"""
+    """Write events for people to read."""
 
     def __init__(self, output, color):
         self.output = output
         self.color = color
-        self.open_run = None  # 行を閉じずに本文の続きを待っている run
+        self.open_run = None  # the run whose line is still open for more text
 
     def close_line(self):
         if self.open_run is not None:
@@ -797,7 +801,7 @@ class Renderer:
             self.open_run = None
 
     def show(self, event):
-        # 本文の2行目以降は字下げし、見出しに似せた行と本物を区別できるようにする。
+        # Indent the second and later lines, so that text cannot pass for a real header.
         text = sanitize(as_text(event.get("text"))).replace("\n", "\n    ")
         summary = as_text(event.get("summary"))
         is_text = event["type"] == "text"
@@ -822,36 +826,38 @@ class Renderer:
     def label(event, summary):
         kind = event["type"]
         if kind == "start":
-            return f"開始: {one_line(event['task_id'])}"
+            return f"Start: {one_line(event['task_id'])}"
         if kind == "end":
             code, elapsed = event.get("exit_code"), event.get("duration_ms")
-            code = code if type(code) is int else "不明"
+            code = code if type(code) is int else "unknown"
             took = ""
             if type(elapsed) is int and elapsed >= 0:
-                tenths = (elapsed + 50) // 100  # 巨大な整数は float に変換できない
-                took = f"、{tenths // 10}.{tenths % 10} 秒"
-            return f"終了: {one_line(event['task_id'])}（終了コード {code}{took}）"
+                tenths = (elapsed + 50) // 100  # huge integers cannot be converted to float
+                took = f", {tenths // 10}.{tenths % 10}s"
+            return f"End: {one_line(event['task_id'])} (exit code {code}{took})"
         name = LABELS.get(kind, "")
+        details = []
         if kind == "tool_result" and event.get("is_error") is True:
-            name = "結果（失敗）"
+            details.append("(failed)")
         elif kind == "text" and event.get("is_error") is True:
-            name = "エラー"
+            name = "Error"
         if event.get("stream") == "stderr":
-            name = f"{name}（stderr）"
-        details = " ".join(filter(None, (one_line(as_text(event.get("tool"))), one_line(summary))))
-        return ": ".join(filter(None, (name, details)))
+            details.append("(stderr)")
+        details += [one_line(as_text(event.get("tool"))), one_line(summary)]
+        # Keep the colon even without details, because the text follows the label.
+        return " ".join(filter(None, (name and f"{name}:", *details)))
 
 
 class Tail:
-    """ログの完成した行だけを、重複なく読み進める。"""
+    """Read the complete lines of the log in order, without duplicates."""
 
     def __init__(self, path):
         self.path = path
-        self.position = 0  # 最後に読んだ完成行の末尾
-        self.observed = 0  # 書きかけの行も含めて、最後に観測した全体のサイズ
+        self.position = 0  # end of the last complete line read
+        self.observed = 0  # last observed total size, including an incomplete line
 
     def lines(self):
-        """新しい完成行を返す。書きかけの行は、完成するまで次回以降に読み直す。"""
+        """Return new complete lines. An incomplete line is read again once it is complete."""
         try:
             file = open(self.path, "rb")
         except FileNotFoundError:
@@ -860,11 +866,11 @@ class Tail:
         with file:
             size = os.fstat(file.fileno()).st_size
             if size < self.observed:
-                self.position = 0  # 切り詰められたので、先頭から読み直す
+                self.position = 0  # truncated, so read again from the start
             self.observed = size
             file.seek(self.position)
             for line in file:
-                # サイズを調べた後に追記された分も、観測済みに含める。
+                # Count what was appended after the size check as observed too.
                 self.observed = max(self.observed, self.position + len(line))
                 if not line.endswith(b"\n"):
                     return
@@ -873,7 +879,7 @@ class Tail:
 
 
 def watch(log_path, *, verify_log, from_start, once, interval, color):
-    """ログを表示する。once でなければ、中断されるまで追尾を続ける。"""
+    """Show the log. Unless once is set, follow it until interrupted."""
     tail = Tail(log_path)
     renderer = Renderer(sys.stdout, color)
     verify_log()
@@ -887,14 +893,14 @@ def watch(log_path, *, verify_log, from_start, once, interval, color):
                 event = read_event(line)
                 if event is not None:
                     renderer.show(event)
-                    sys.stdout.flush()  # 後続の行が多くても、読めたものからすぐに見せる
+                    sys.stdout.flush()  # show each line right away, even if many more follow
                 elif line.strip():
                     skipped += 1
             if once:
                 renderer.close_line()
             sys.stdout.flush()
             if skipped:
-                notice("警告", f"表示できない行を {skipped} 件読み飛ばしました")
+                notice("WARNING", f"Skipped lines that cannot be displayed: {skipped}")
             if once:
                 return
             time.sleep(min(interval, MAX_SLEEP_SECONDS))

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "LiveStreamEvent",
-  "description": "devctl.py run が .local/live/stream.jsonl に追記するイベント。1行が1イベントに当たる",
+  "description": "Event that devctl.py run appends to .local/live/stream.jsonl. Each line is one event",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "timestamp", "run_id", "task_id", "role", "provider", "type"],
@@ -9,68 +9,68 @@
     "version": {
       "type": "integer",
       "const": 1,
-      "description": "イベント形式の版"
+      "description": "Version of the event format"
     },
     "timestamp": {
       "type": "string",
       "format": "date-time",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
-      "description": "記録した時刻。タイムゾーンを必ず含む ISO 8601 形式"
+      "description": "Time of recording, in ISO 8601 format. Always includes the time zone"
     },
     "run_id": {
       "type": "string",
       "pattern": "\\S",
-      "description": "1回の run を識別する値。同じログに複数の run が並行して追記できる"
+      "description": "Identifies one run. Several runs can append to the same log in parallel"
     },
     "task_id": {
       "type": "string",
       "pattern": "\\S",
-      "description": "タスク ID（例: IMPL-001）"
+      "description": "Task ID (example: IMPL-001)"
     },
     "role": {
       "type": "string",
       "enum": ["tech-lead", "implementer", "qa-spec-controller"],
-      "description": "担当するロール"
+      "description": "Role of the agent"
     },
     "provider": {
       "type": "string",
       "enum": ["antigravity", "claude-code", "codex"],
-      "description": "ロールを担当するサービス"
+      "description": "Service that fills the role"
     },
     "type": {
       "type": "string",
       "enum": ["start", "text", "tool_use", "tool_result", "status", "error", "end"],
-      "description": "イベントの種別。1回の run は start で始まり、end で終わる"
+      "description": "Type of the event. Each run begins with start and finishes with end"
     },
     "text": {
       "type": "string",
-      "description": "本文、ツールの入力や結果、エラーの内容"
+      "description": "Message text, tool input or result, or error details"
     },
     "tool": {
       "type": "string",
-      "description": "ツール名"
+      "description": "Tool name"
     },
     "summary": {
       "type": "string",
-      "description": "見出しに添える短い説明。type が text で値が continued なら、同じ run の直前の本文の続き"
+      "description": "Short description for the header. If type is text and the value is continued, the event continues the previous text of the same run"
     },
     "stream": {
       "type": "string",
       "enum": ["stdout", "stderr"],
-      "description": "子プロセスのどちらの出力に由来するか。run 自身が記録したイベントにはない"
+      "description": "Output of the child process that the event came from. Absent for events recorded by run itself"
     },
     "is_error": {
       "type": "boolean",
-      "description": "失敗を表すイベントなら true"
+      "description": "true if the event represents a failure"
     },
     "exit_code": {
       "type": "integer",
-      "description": "子プロセスの終了コード。シグナルによる終了は 128+N、起動できなければ 1"
+      "description": "Exit code of the child process. 128+N if a signal ended it, 1 if it could not start"
     },
     "duration_ms": {
       "type": "integer",
       "minimum": 0,
-      "description": "実行時間（ミリ秒）"
+      "description": "Duration in milliseconds"
     }
   },
   "if": { "properties": { "type": { "const": "end" } } },

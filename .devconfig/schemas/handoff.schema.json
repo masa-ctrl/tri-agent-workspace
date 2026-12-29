@@ -1,6 +1,6 @@
 {
   "title": "Handoff",
-  "description": "エージェント間の引き継ぎ報告",
+  "description": "Handoff report between agents",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,31 +21,31 @@
     "task_id": {
       "type": "string",
       "minLength": 1,
-      "description": "タスク ID（例: IMPL-001）"
+      "description": "Task ID (example: IMPL-001)"
     },
     "from_role": {
       "type": "string",
       "enum": ["tech-lead", "implementer", "qa-spec-controller"],
-      "description": "報告するロール"
+      "description": "Role that reports"
     },
     "to_role": {
       "type": "string",
       "enum": ["tech-lead", "implementer", "qa-spec-controller", "pm"],
-      "description": "次に対応するロール"
+      "description": "Role that acts next"
     },
     "status": {
       "type": "string",
       "enum": ["completed", "needs_approval", "needs_review", "blocked"],
-      "description": "タスクの状態"
+      "description": "State of the task"
     },
     "matrix_version": {
       "type": "string",
-      "description": "準拠した Failure Matrix の版。該当なしは N/A"
+      "description": "Version of the Failure Matrix that was followed. N/A if none applies"
     },
     "changed_files": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "作成・更新・削除したファイルの、プロジェクトルートからの相対パス"
+      "description": "Created, updated and deleted files, as paths relative to the project root"
     },
     "tests": {
       "type": "object",
@@ -54,13 +54,13 @@
       "properties": {
         "command": {
           "type": "string",
-          "description": "実行したテストコマンド。未実行なら空文字列"
+          "description": "Test command that was run. Empty string if none was run"
         },
         "passed": { "type": "integer", "minimum": 0 },
         "failed": {
           "type": "integer",
           "minimum": 0,
-          "description": "失敗と予期しない例外の合計"
+          "description": "Total of failures and unexpected exceptions"
         },
         "skipped": { "type": "integer", "minimum": 0 },
         "not_run": { "type": "integer", "minimum": 0 }
@@ -69,25 +69,25 @@
     "blocking_defects": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "完了を妨げる欠陥"
+      "description": "Defects that block completion"
     },
     "accepted_limitations": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "承認済みの既知制限（FM-xxx を併記）"
+      "description": "Approved known limitations, with their FM-xxx IDs"
     },
     "open_questions": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "判断を仰ぐ未決事項"
+      "description": "Unresolved questions that need a decision"
     },
     "handoff_markdown_path": {
       "type": "string",
-      "description": "詳細を書いた Markdown の相対パス。なければ空文字列"
+      "description": "Relative path of a Markdown file with details. Empty string if none"
     },
     "next_action": {
       "type": "string",
-      "description": "次のロールに依頼する具体的な作業"
+      "description": "Specific work requested from the next role"
     }
   }
 }

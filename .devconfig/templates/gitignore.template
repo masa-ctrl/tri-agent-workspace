@@ -1,21 +1,21 @@
 # =============================================================================
-# .gitignore - 汎用テンプレート
+# .gitignore - general-purpose template
 # =============================================================================
 
-# --- ローカル専用の作業領域 ---
+# --- Local working area ---
 .local/
 
-# --- 共有スキル（devctl.py sync-skills で配置） ---
-# 末尾に / を付けると symlink に一致しないため、付けないこと。
+# --- Shared skills (placed by devctl.py sync-skills) ---
+# Do not add a trailing /, because the patterns would no longer match symlinks.
 .agents/skills
 .claude/skills
 .codex/skills
 
-# --- エージェントの個人設定 ---
+# --- Personal agent settings ---
 .claude/settings.local.json
 CLAUDE.local.md
 
-# --- ビルド成果物 ---
+# --- Build artifacts ---
 build/
 dist/
 # Linux / macOS
@@ -50,30 +50,30 @@ venv/
 # --- Node.js ---
 node_modules/
 
-# --- テスト出力 ---
+# --- Test output ---
 test-results/
 coverage/
 
-# --- IDE / エディタ ---
+# --- IDEs and editors ---
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# --- OS 固有 ---
+# --- OS-specific files ---
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# --- 環境変数・シークレット ---
+# --- Environment variables and secrets ---
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 
-# --- 一時ファイル ---
+# --- Temporary files ---
 *.tmp
 *.bak
 *.log

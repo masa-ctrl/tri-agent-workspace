@@ -4,6 +4,19 @@
 
 ## English
 
+### v2.5.0 (2026-12-29)
+
+This release makes the framework English-native.
+
+- The CLI messages and help, rules, project templates, shared skills, schema descriptions and code comments are now in English. The guides stay bilingual, with English first
+- Agents respond in English by default. To use another language, edit the "Language policy" section of the project's `AGENTS.md`. The CLI has no language setting
+- `watch` labels are now `Start:`, `Tool:`, `Result:`, `Status:`, `Error:` and `End:`. Qualifiers follow the label, as in `Result: (failed) Bash`
+- Commands, options, exit codes, JSON keys and the log format have not changed. If you match the text of CLI messages, switch to exit codes or `doctor --json`
+- `.devconfig/README.md` now covers the work levels, the lifecycle and the `doctor` rules in English too
+- Added the `v2.5-FM-1` Failure Matrix (`FM-165`–`FM-181`) and 15 contract tests (178 total tests across the suite)
+
+Existing projects are not changed. If your shared rules or skills are placed as copies, run `bootstrap` and `sync-skills` again.
+
 ### v2.4.0 (2026-12-29)
 
 - Added `devctl.py run` to wrap non-interactive CLI runs (`claude -p --output-format stream-json`, `codex exec --json`, etc.), streaming normalized JSONL events to `.local/live/stream.jsonl` while supporting atomic `--handoff-out` extraction and `--raw-out` capture
@@ -49,6 +62,19 @@ The first public version. Earlier versions were used privately.
 ---
 
 ## 日本語
+
+### v2.5.0（2026-12-29）
+
+このリリースで、フレームワークの標準言語を英語にした。
+
+- CLI のメッセージとヘルプ、ルール、プロジェクトのテンプレート、共有スキル、スキーマの説明、コードコメントを英語にした。ガイドは引き続き英語と日本語を併記し、英語を先に置く
+- エージェントの応答は、既定で英語になる。別の言語を使うには、プロジェクトの `AGENTS.md` にある「Language policy」の節を編集する。CLI に言語を切り替える設定はない
+- `watch` の見出しを `Start:`、`Tool:`、`Result:`、`Status:`、`Error:`、`End:` に変えた。補足は `Result: (failed) Bash` のように見出しの後に付く
+- コマンド、オプション、終了コード、JSON のキー、ログの形式は変わらない。CLI の文言を照合している場合は、終了コードか `doctor --json` に切り替える
+- `.devconfig/README.md` の英語版にも、作業の3段階、ライフサイクル、`doctor` の判定を加えた
+- `v2.5-FM-1` Failure Matrix（`FM-165`〜`FM-181`）と 15 件の契約テストを追加した（全体で計 178 件）
+
+既存のプロジェクトは変更しない。共通ルールやスキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
 ### v2.4.0（2026-12-29）
 

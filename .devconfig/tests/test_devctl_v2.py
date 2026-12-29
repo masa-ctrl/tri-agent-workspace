@@ -1,4 +1,4 @@
-"""QA-001 / v2.0-spec. 静的契約は本番を読み、CLI は一時領域内でのみ動かす。"""
+"""QA-001 / v2.0-spec. Read static contracts in place and run the CLI in isolation."""
 
 import importlib.util
 import io
@@ -25,7 +25,7 @@ REQUIRED_SKILLS = {
     "failure-matrix", "phase-retrospective", "record-learning",
     "extract-knowledge", "qa-spec-controller", "orchestrate-agents",
 }
-PROJECT = "my-oss/sample"  # CLI の入力形式。ファイル操作には Path を使用。
+PROJECT = "my-oss/sample"  # Use the CLI spelling here and Path for filesystem access.
 DIRECTORIES = (
     "src", "tests", "docs", "scripts", "third_party", ".claude/agents",
     ".codex/agents", ".agents", ".local/build", ".local/cache",
@@ -43,7 +43,7 @@ def read(path):
 
 
 def snapshot(root):
-    """リンクを辿らず、空ディレクトリやリンク切れを含めて比較する。"""
+    """Include empty directories and dangling links without following symlinks."""
     entries = {}
     for path in root.rglob("*"):
         if path.is_symlink():
@@ -57,7 +57,7 @@ def snapshot(root):
 
 
 def yaml_field(header, key):
-    """SKILL.md のトップレベルの文字列（plain、引用符、>、|）を読む。"""
+    """Read a top-level SKILL.md string (plain, quoted, folded or literal)."""
     hits = [i for i, line in enumerate(header) if line.startswith(key + ":")]
     if len(hits) != 1:
         return None
@@ -206,7 +206,7 @@ class Workspace(unittest.TestCase):
         shutil.copytree(SKILLS, self.skills, ignore=ignore)
         self.names = sorted(p.name for p in self.skills.iterdir() if (p / "SKILL.md").is_file())
         self.assertTrue(self.names, "shared skills missing")
-        # 親リポジトリ、署名設定、ユーザー情報を引き継がない。
+        # Isolate the parent repository, signing settings and user identity.
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith("GIT_") and k not in ("EMAIL", "PYTHONPATH")}
         self.env.update(
@@ -276,7 +276,7 @@ class Workspace(unittest.TestCase):
         data = json.loads(read(manifest))
         self.assertIsInstance(data, dict)
 
-        # §3.2 はメタデータのキー名を規定しない。配列とスキル名をキーにした形式を許容。
+        # Section 3.2 allows both lists and mappings keyed by skill name.
         def tokens(obj):
             if isinstance(obj, dict):
                 for key, value in obj.items():
@@ -303,9 +303,9 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.git("rev-list", "--count", "HEAD").strip(), "1")
 
     def test_literal_values(self):
-        description = "開発 R&D | C++/Rust & Python \\path\n次の行"
-        stack = "技術 A&B | C/D \\tools"
-        phase = "検証フェーズ 42"
+        description = "開発 R&D | C++/Rust & Python \\path\n次の行"  # i18n fixture
+        stack = "技術 A&B | C/D \\tools"  # i18n fixture
+        phase = "検証フェーズ 42"  # i18n fixture
         self.create("--description", description, "--tech-stack", stack, "--phase", phase)
         docs = [read(self.project / p) for p in FILES if Path(p).suffix == ".md"]
         for value in (description, stack):
@@ -357,7 +357,7 @@ class Workspace(unittest.TestCase):
         self.assert_copied()
 
     def test_auto_fallback(self):
-        # CLI の内部関数名に依存せず、隔離した __main__ を同じプロセスで実行。
+        # Exercise the isolated entry point without depending on internal function names.
         previous = Path.cwd()
         self.addCleanup(os.chdir, previous)
         os.chdir(self.root)
@@ -399,7 +399,7 @@ class Workspace(unittest.TestCase):
         for target in TARGETS:
             path = self.project / target / "my-custom" / "SKILL.md"
             path.parent.mkdir(parents=True)
-            custom[path] = f"独自スキル {target}".encode("utf-8")
+            custom[path] = f"独自スキル {target}".encode("utf-8")  # i18n fixture
             path.write_bytes(custom[path])
         for _ in range(2):
             self.sync("copy")
@@ -434,18 +434,18 @@ class Workspace(unittest.TestCase):
         agents, claude, gemini = (read(self.project / name) for name in RULES)
         self.assertIn("@AGENTS.md", claude)
         self.assertNotRegex(
-            agents, r"(?im)project context for testers/QA|QA/テスター用コンテキスト|"
+            agents, r"(?im)project context for testers/QA|QA/tester context|"
                     r"^\**Verifier & Tester \(QA / Spec Controller\)|"
-                    r"(?:Codex|QA)\s*(?:専用|only)|(?:あなたは|you are)\s*\**(?:Codex|QA)\b",
+                    r"(?:Codex|QA)[\s-]*only|you are\s*\**(?:the )?(?:Codex|QA)\b",
         )
-        self.assertRegex(agents, r"(?i)承認|approv")
-        self.assertRegex(agents, r"(?i)Tech Lead|テックリード")
-        self.assertRegex(agents, r"(?i)PM|ユーザー|人間|human")
+        self.assertRegex(agents, r"(?i)approv")
+        self.assertRegex(agents, r"(?i)Tech Lead")
+        self.assertRegex(agents, r"(?i)PM|user|human")
         self.assertIn("AGENTS.md", gemini)
         lead = self.project / ".tri-agent/roles/tech-lead.md"
         self.assertTrue(lead.is_file(), lead)
-        self.assertRegex(read(lead), r"(?i)Tech Lead|テックリード")
-        self.assertRegex(read(lead), r"(?i)承認|審査|統括|分配|指揮|ゲートキーパー|approv|review|orchestrat")
+        self.assertRegex(read(lead), r"(?i)Tech Lead")
+        self.assertRegex(read(lead), r"(?i)approv|review|orchestrat|delegat|gatekeep")
         self.assertTrue(read(self.project / "docs" / "STATUS.md").strip())
 
     def check_bootstrap(self, mode):

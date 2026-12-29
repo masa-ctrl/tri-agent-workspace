@@ -1,4 +1,4 @@
-"""QA-V21-001 / v2.1。v2 の隔離環境と CLI 呼び出しだけを再利用する。"""
+"""QA-V21-001 / v2.1. Reuse only the v2 sandbox and CLI calls."""
 
 import errno
 import io
@@ -23,7 +23,7 @@ FORBIDDEN = (*TARGETS, Path(".local"))
 
 class DevctlContract(unittest.TestCase):
     def setUp(self):
-        # v2.Workspace は .devconfig 自体を複製するため、その外、ワークスペース内に置く。
+        # Workspace copies .devconfig, so create the sandbox outside that source tree.
         self.ws = v2.Workspace()
         self.addCleanup(self.ws.doCleanups)
         with patch.object(tempfile, "tempdir", str(v2.CONFIG.parent)):
@@ -34,7 +34,7 @@ class DevctlContract(unittest.TestCase):
         self.name = self.ws.names[0]
 
     def variants(self, inputs, check):
-        """一つの FM 内で全入力を試し、失敗数はメソッド単位で集計する。"""
+        """Exercise all inputs for one ID and count failures by method."""
         failures = []
         for item in inputs:
             try:
@@ -50,7 +50,7 @@ class DevctlContract(unittest.TestCase):
         after = v2.snapshot(self.root)
         changed = sorted(str(k) for k in before.keys() | after.keys()
                          if before.get(k) != after.get(k))
-        self.assertFalse(changed, f"拒否時に変更あり (exit {result.returncode}): {changed[:5]}")
+        self.assertFalse(changed, f"Changes on rejection (exit {result.returncode}): {changed[:5]}")
         self.assertIn(result.returncode, (1, 2), result.stdout)
         message = result.stderr + result.stdout
         self.assertTrue(message.strip())
@@ -61,7 +61,7 @@ class DevctlContract(unittest.TestCase):
         try:
             data = json.loads(result.stdout)
         except ValueError:
-            self.fail(f"doctor --json の出力が不正: {result.stdout} {result.stderr}")
+            self.fail(f"Invalid doctor --json output: {result.stdout} {result.stderr}")
         error = status == "error"
         self.assertEqual(result.returncode, int(error), (status, markers, data))
         self.assertIs(data["ok"], not error)
@@ -110,7 +110,7 @@ class DevctlContract(unittest.TestCase):
         before = v2.snapshot(external)
         self.ws.devctl("sync-skills", "--all", "--skill-mode", "copy")
         after = v2.snapshot(external)
-        self.assertEqual(len(after), len(before), "external のファイル構成が変わりました")
+        self.assertEqual(len(after), len(before), "File inventory changed in external")
         self.assertEqual(after, before)
 
     def test_fm_031_external_explicit(self):
@@ -186,7 +186,7 @@ class DevctlContract(unittest.TestCase):
         for target in v2.TARGETS:
             shutil.rmtree(self.project / target)
         (self.project / MANIFEST).unlink()
-        self.assertRegex(self.doctor("error"), r"(?i)skill|スキル|\.agents|\.claude")
+        self.assertRegex(self.doctor("error"), r"(?i)skill|\.agents|\.claude")
 
     def test_fm_040_missing_shared_skill(self):
         self.create()
@@ -202,7 +202,7 @@ class DevctlContract(unittest.TestCase):
         self.variants(v2.TARGETS, check)
 
     def compare_copies(self, changes, status):
-        # テキスト以外の付属ファイルを含め、記録の有無と両配布先を独立に検査する。
+        # Exercise both destinations with and without a manifest, including binary assets.
         source = self.skills / self.name
         asset = source / "fixtures/nested/data.bin"
         asset.parent.mkdir(parents=True, exist_ok=True)
@@ -276,7 +276,7 @@ class DevctlContract(unittest.TestCase):
         original = ignore.read_bytes()
 
         def check(target):
-            relative = (target / "nested" / "検査 probe.txt").as_posix()
+            relative = (target / "nested" / "検査 probe.txt").as_posix()  # i18n fixture
             path = self.project / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"probe")
@@ -286,7 +286,7 @@ class DevctlContract(unittest.TestCase):
                     self.doctor()
                     return
                 if state == "untracked":
-                    # 他の禁止パスは ignore のままにする。
+                    # Keep every other forbidden path ignored.
                     ignore.write_text("".join(f"/{p.as_posix()}\n" for p in FORBIDDEN
                                               if p != target), encoding="utf-8")
                     exposed = self.ws.git("ls-files", "--others", "--exclude-standard", "-z")
@@ -336,7 +336,7 @@ class DevctlContract(unittest.TestCase):
         self.assertTrue(manifest.samefile(other))
 
     def inject(self, *args):
-        """OS 障害の注入時だけ、複製した CLI を同一プロセスで起動する。"""
+        """Run the copied CLI in process only for OS fault injection."""
         argv = [str(self.ws.cli), *map(str, args), "--root", str(self.root)]
         stdout, stderr = io.StringIO(), io.StringIO()
         previous = Path.cwd()
@@ -365,7 +365,7 @@ class DevctlContract(unittest.TestCase):
         added = self.skills / "extra-skill"
         added.mkdir()
         (added / "SKILL.md").write_bytes(b"new")
-        # 実際の置換直前に、旧版と完成した新版が同時に読めることを確認する。
+        # Immediately before replacement, both the old and complete new versions must be readable.
         attempts = []
 
         def observe(operation):
@@ -385,11 +385,11 @@ class DevctlContract(unittest.TestCase):
 
         with patch("os.replace", observe(os.replace)), patch("os.rename", observe(os.rename)):
             result = self.inject("sync-skills", self.project, "--skill-mode", "copy")
-        self.assertTrue(attempts, "マニフェストの置換が行われていない")
+        self.assertTrue(attempts, "Manifest replacement was never attempted")
         self.assertNotIn("Traceback", result.stderr)
         if fail:
             self.assertIn(result.returncode, (1, 2))
-            self.assertRegex(result.stderr, r"(?i)denied|拒否|権限|synced-skills|manifest|マニフェスト")
+            self.assertRegex(result.stderr, r"(?i)denied|permission|synced-skills|manifest")
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
             local[Path(manifest.name)] = ("file", attempts[-1])
@@ -402,7 +402,7 @@ class DevctlContract(unittest.TestCase):
         self.manifest_replacement(True)
 
     def test_fm_054_windows_superscripts(self):
-        names = [prefix + n for prefix in ("COM", "LPT") for n in "¹²³"]
+        names = [prefix + n for prefix in ("COM", "LPT") for n in "¹²³"]  # i18n fixture
         self.variants([path for name in names for path in
                        (f"my-oss/{name}", f"{name}/sample", f"my-oss/{name.lower()}.txt")],
                       self.ws.reject)
@@ -416,7 +416,7 @@ class DevctlContract(unittest.TestCase):
             old[target] = Path(os.path.relpath(self.skills, path.parent)).as_posix().encode()
             path.write_bytes(old[target])
         result = self.ws.cli_result("sync-skills", self.project, "--skill-mode", "copy")
-        self.assertRegex(result.stderr + result.stdout, r"(?i)退避|backup|backed up")
+        self.assertRegex(result.stderr + result.stdout, r"(?i)backup|backed up|back up")
         self.ws.assert_copied()
         self.assertEqual(v2.snapshot(self.skills), before)
         backups = self.project / ".local/backups"
@@ -450,7 +450,7 @@ class DevctlContract(unittest.TestCase):
 
         def check(root):
             diagnostic = self.doctor("error", workspace=root)
-            self.assertRegex(diagnostic, r"(?i)skill|スキル|shared|共有")
+            self.assertRegex(diagnostic, r"(?i)skill|shared")
 
         self.variants((True, False), check)
 
@@ -472,8 +472,8 @@ class DevctlContract(unittest.TestCase):
                     "/home/example", r"C:\Users\example"), "error")
 
     def test_fm_060_home_boundaries(self):
-        self.paths(("/Users/開発者/work", "/home/開発者", "|/Users/example/work|",
-                    "</home/example>", "**/Users/開発者/work**"), "error")
+        self.paths(("/Users/開発者/work", "/home/開発者", "|/Users/example/work|",  # i18n fixture
+                    "</home/example>", "**/Users/開発者/work**"), "error")  # i18n fixture
 
     def test_fm_061_relative_and_url(self):
         self.paths(("https://example.invalid/Users/example/work", "docs/home/example",
@@ -502,7 +502,7 @@ class DevctlContract(unittest.TestCase):
 
         with patch("os.scandir", scan):
             result = self.inject("doctor", self.project, "--json")
-        self.assertTrue(attempts, "走査拒否を発生させられなかった")
+        self.assertTrue(attempts, "Directory scan denial was never triggered")
         self.check_report(result, "error", denied.name)
 
     def test_fm_064_import_boundary(self):
@@ -524,7 +524,7 @@ class DevctlContract(unittest.TestCase):
 
         def check(case):
             command, target = case
-            # 誤ってリンクを解除しても次の組み合わせには影響させない。
+            # An accidental unlink must not affect the next combination.
             fixture = DevctlContract()
             self.addCleanup(fixture.doCleanups)
             fixture.setUp()
@@ -549,11 +549,11 @@ class DevctlContract(unittest.TestCase):
             path.write_text(text + "\n", encoding="utf-8")
             self.doctor("error", "AGENTS.md")
 
-        self.variants(("`例 @AGENTS.md のみ`", "```\n@./AGENTS.md\n```",
+        self.variants(("`例 @AGENTS.md のみ`", "```\n@./AGENTS.md\n```",  # i18n fixture
                        "@@AGENTS.md", "docs/@AGENTS.md"), check)
 
     def test_fm_083_emphasized_home_paths(self):
-        self.paths(("**-isystem/home/試験/include**", "__/home/試験/include__"), "error")
+        self.paths(("**-isystem/home/試験/include**", "__/home/試験/include__"), "error")  # i18n fixture
 
     def test_fm_084_url_path_delimiters(self):
         self.paths(("https://example.invalid/v1/paths=/home/example",

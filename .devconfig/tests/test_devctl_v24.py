@@ -1,4 +1,4 @@
-"""QA-V24-001 / v2.4-FM-1。隔離した CLI と Python のモック子プロセスで検証する。"""
+"""QA-V24-001 / v2.4-FM-1. Exercise the isolated CLI with Python mock children."""
 
 from contextlib import contextmanager, ExitStack
 from datetime import datetime
@@ -59,7 +59,7 @@ def write(path, data):
 
 
 def cli_args(ws, *args, setup=""):
-    # 障害注入・TTY 模擬時も複製した同じ CLI の入口を通す。
+    # Use the copied entry point even for fault injection and simulated TTYs.
     prefix = [sys.executable, "-B"]
     if setup:
         code = "import os, runpy, sys, time\n" + setup + "\nsys.argv.pop(0)\nrunpy.run_path(sys.argv[0], run_name='__main__')"
@@ -92,7 +92,7 @@ class LiveCase(unittest.TestCase):
 
     def check_exit(self, proc, expected, stderr):
         self.assertNotIn("Traceback", stderr)
-        # argparse はサブコマンド未登録でも 2 を返す。引数の Reject と区別する。
+        # Argparse also returns 2 for missing subcommands. Distinguish those from bad arguments.
         self.assertNotRegex(stderr, r"invalid choice: ['\"](?:run|watch)['\"]")
         self.assertIn(proc.returncode, expected if isinstance(expected, tuple) else (expected,), stderr)
 
@@ -115,7 +115,7 @@ class LiveCase(unittest.TestCase):
 
     def records(self, path=None):
         data = (path or self.log).read_bytes()
-        self.assertTrue(data.endswith(b"\n"), "最終行が未完了")
+        self.assertTrue(data.endswith(b"\n"), "Incomplete final line")
         rows = []
         for line in data.decode().split("\n")[:-1]:
             e = json.loads(line)
@@ -156,7 +156,7 @@ class LiveCase(unittest.TestCase):
 
     def emit(self, data, *options, provider=PLAIN, exit_code=0, expected=None,
              cwd=None, path=None, role=ROLES[1], setup=""):
-        """大きな入力も argv の制限を受けないよう stdin 経由で流す。"""
+        """Send large inputs through stdin to avoid argument length limits."""
         path = path or self.log
         before = self.records(path) if path.exists() else []
         code = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()); sys.exit(%d)" % exit_code
@@ -165,14 +165,14 @@ class LiveCase(unittest.TestCase):
                            data=data, cwd=cwd, setup=setup)
         for line in data.decode().splitlines():
             if line.strip():
-                self.assertNotIn(line, proc.stdout, "run が子の出力を転送した")
+                self.assertNotIn(line, proc.stdout, "run forwarded child output")
         rows = self.records(path)
         self.assertEqual(rows[:len(before)], before)
         added = rows[len(before):]
         self.check_run(added, provider, role, exit_code=exit_code)
         self.assertNotIn(added[0]["run_id"], {e["run_id"] for e in before})
         if expected == 1 and exit_code == 0:
-            self.assertRegex(proc.stderr, r"(?i)handoff|引き?継|抽出|出力|保存|json|result|agent_message|structured")
+            self.assertRegex(proc.stderr, r"(?i)handoff|extract|output|save|json|result|agent_message|structured")
             self.assertIn("error", [e["type"] for e in added])
             self.assertFalse(os.path.lexists(self.out))
         return added
@@ -202,14 +202,14 @@ class LiveCase(unittest.TestCase):
         deadline = time.monotonic() + TIMEOUT
         while not ready():
             if proc.poll() is not None:
-                self.fail(f"CLI が待機前に終了 ({proc.returncode}): {proc.stderr.read().decode()}")
+                self.fail(f"CLI exited before waiting ({proc.returncode}): {proc.stderr.read().decode()}")
             if time.monotonic() > deadline:
-                self.fail("待機中の進捗を確認できない")
+                self.fail("No progress while waiting")
             time.sleep(0.01)
 
     @contextmanager
     def follow(self, *options):
-        # 各ポーリング境界で親と同期。os.write は Python の stdout バッファを flush しない。
+        # Synchronize at each poll boundary. os.write leaves the Python stdout buffer intact.
         setup = """
 def poll(seconds):
     os.write(1, b'\\x00')
@@ -240,12 +240,12 @@ time.sleep = poll
 
 class LiveContract(LiveCase):
     def test_fm_128_run_workspace(self):
-        # 最初は --root を省略し、CLI 自身の配置から解決させる。
+        # Initially omit --root to exercise resolution relative to the CLI.
         self.invoke("run", "--role", ROLES[1], "--task-id", TASK, "--provider", PLAIN,
-                    "--", sys.executable, "-c", "print('最初')", cwd=self.ws.sandbox)
+                    "--", sys.executable, "-c", "print('最初')", cwd=self.ws.sandbox)  # i18n fixture
         first = self.records()
         self.check_run(first)
-        self.assertIn("最初", contents(first))
+        self.assertIn("最初", contents(first))  # i18n fixture
         prefix = self.log.read_bytes()
         second = self.emit(b"second\n")
         self.assertIn("second", contents(second))
@@ -319,19 +319,19 @@ for i in range(100):
         for flag, values in (("--role", ("unknown", "Implementer")),
                              ("--provider", ("missing", "Codex")), ("--task-id", ("", "  "))):
             i = valid.index(flag)
-            term = flag[2:] + "|役割|ロール|プロバイダ|タスク"
+            term = flag[2:] + "|role|provider|task"
             self.reject(valid[:i] + valid[i+2:], term, usage=True)
             for value in values:
                 self.reject(valid[:i+1] + [value] + valid[i+2:], term, usage=True)
         i = valid.index("--")
         for args in (valid[:i], valid[:i+1], valid[:i] + valid[i+1:]):
-            self.reject(args, r"--|command|コマンド", usage=True)
-        self.reject(self.run_args("--handoff-out", self.out), "antigravity|handoff|引き?継", usage=True)
+            self.reject(args, r"--|command", usage=True)
+        self.reject(self.run_args("--handoff-out", self.out), "antigravity|handoff", usage=True)
 
     def test_fm_131_run_argv(self):
-        args = ["空 白", "a'\"b", "改\n行", "$(touch expanded)", "; echo x > injected",
+        args = ["空 白", "a'\"b", "改\n行", "$(touch expanded)", "; echo x > injected",  # i18n fixture
                 "$QA_SECRET", "--role", "--root", "private-argument"]
-        stdin = "非公開の依頼文\n次の行".encode()
+        stdin = "非公開の依頼文\n次の行".encode()  # i18n fixture
         code = """
 import json, sys
 from pathlib import Path
@@ -347,7 +347,7 @@ print("child-output-token")
         rows = self.records()
         self.check_run(rows)
         start = json.dumps(rows[0], ensure_ascii=False)
-        for secret in ("private-argument", "QA_SECRET", self.ws.env["QA_SECRET"], "非公開",
+        for secret in ("private-argument", "QA_SECRET", self.ws.env["QA_SECRET"], "非公開",  # i18n fixture
                        "child-output-token", "sys.stdin", sys.executable):
             self.assertNotIn(secret, start)
         after = v2.snapshot(self.root)
@@ -362,7 +362,7 @@ print("child-output-token")
         args = ["watch", "--once", "--root", self.root if root is None else root]
         if project is not None:
             args.append(project)
-        reason = r"root|project|path|パス|案件|ルート|プロジェクト|リンク|link|ファイル|ディレクトリ|AGENTS|local|live|stream"
+        reason = r"root|project|path|link|file|directory|AGENTS|local|live|stream"
         self.reject(self.run_args(*options, root=root), reason)
         self.reject(args, reason)
 
@@ -419,7 +419,7 @@ print("child-output-token")
         def check(target):
             for flag, other in (("--raw-out", "--handoff-out"), ("--handoff-out", "--raw-out")):
                 args = self.run_args(other, self.out, flag, target, provider=CLAUDE)
-                self.reject(args, r"raw|handoff|出力|リンク|存在|上書|ルート|パス|ファイル|ディレクトリ|existing|dir|outside|alias")
+                self.reject(args, r"raw|handoff|output|link|exist|overwrite|root|path|file|dir|outside|alias")
 
         for target in (saved, directory, self.ws.sandbox / "outside"):
             check(target)
@@ -443,7 +443,7 @@ print("child-output-token")
             for raw, handoff in ((self.out, self.out), (self.out, "dir/../report.json"),
                                  (LOG, self.out), (self.out, self.log)):
                 self.reject(self.run_args("--raw-out", raw, "--handoff-out", handoff, provider=CLAUDE),
-                            "raw|handoff|stream|同一|重複|衝突|出力|パス|ログ|report")
+                            "raw|handoff|stream|same|duplicate|conflict|output|path|log|report")
 
     @contextmanager
     def live_run(self):
@@ -494,7 +494,7 @@ print("last-visible")
 
     def test_fm_137_run_mixed_streams(self):
         raw = self.root / "raw.bin"
-        data = ("冒頭\n\n{broken\n".encode() + b"bad-utf8:\xff\n" +
+        data = ("冒頭\n\n{broken\n".encode() + b"bad-utf8:\xff\n" +  # i18n fixture
                 b"x" * 2048 * 128 + b"\nstdout-tail")
         code = """
 import sys
@@ -504,13 +504,13 @@ sys.stderr.flush()
 sys.stdout.buffer.write(data)
 """
         proc = self.invoke(*self.run_args("--raw-out", raw, code=code), data=data)
-        self.assertNotRegex(proc.stdout, "冒頭|stdout-tail|warning-start|warning-end")
+        self.assertNotRegex(proc.stdout, "冒頭|stdout-tail|warning-start|warning-end")  # i18n fixture
         self.assertEqual(raw.read_bytes(), data)
         rows = self.records()
         self.check_run(rows)
         output = contents([e for e in rows if e.get("stream") != "stderr"])
         errors = contents([e for e in rows if e.get("stream") == "stderr"])
-        self.assertRegex(output, r"(?s)冒頭.*\{broken.*bad-utf8:.*stdout-tail")
+        self.assertRegex(output, r"(?s)冒頭.*\{broken.*bad-utf8:.*stdout-tail")  # i18n fixture
         self.assertRegex(errors, r"(?s)warning-start.*warning-end")
         self.assertNotIn("warning-start", output)
         self.assertNotIn("stdout-tail", errors)
@@ -528,27 +528,27 @@ sys.stdout.buffer.write(data)
             {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}},
             stream("message_start", message={"id": "m1", "role": "assistant", "content": []}),
             stream("content_block_start", index=0, content_block={"type": "text", "text": ""}),
-            delta(0, "text_delta", text="増分甲"), delta(0, "text_delta", text="増分乙"),
+            delta(0, "text_delta", text="増分甲"), delta(0, "text_delta", text="増分乙"),  # i18n fixture
             stream("content_block_stop", index=0),
             stream("content_block_start", index=1, content_block=tool),
             delta(1, "input_json_delta", partial_json='{"partial":'),
             delta(1, "input_json_delta", partial_json="true}"),
             {"type": "assistant", "message": {"id": "m1", "content": [
-                {"type": "text", "text": "増分甲増分乙"}, dict(tool, input={"partial": True})]}},
+                {"type": "text", "text": "増分甲増分乙"}, dict(tool, input={"partial": True})]}},  # i18n fixture
             stream("content_block_stop", index=1), stream("message_stop"),
             {"type": "user", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "t1", "content": "tool-reply"}]}},
             {"type": "assistant", "message": {"id": "m2", "content": [
-                {"type": "text", "text": "完成のみ"}]}},
+                {"type": "text", "text": "完成のみ"}]}},  # i18n fixture
             result({"final": True}),
         ]
         rows = self.emit(jsonl(*items), "--handoff-out", self.out, provider=CLAUDE)
         self.assertEqual(json.loads(self.out.read_bytes()), {"final": True})
         texts = [contents([e]) for e in rows if e["type"] == "text"]
-        for token in ("増分甲", "増分乙", "完成のみ"):
+        for token in ("増分甲", "増分乙", "完成のみ"):  # i18n fixture
             self.assertEqual("".join(texts).count(token), 1)
-        self.assertLess(next(i for i, s in enumerate(texts) if "増分甲" in s),
-                        next(i for i, s in enumerate(texts) if "増分乙" in s))
+        self.assertLess(next(i for i, s in enumerate(texts) if "増分甲" in s),  # i18n fixture
+                        next(i for i, s in enumerate(texts) if "増分乙" in s))  # i18n fixture
         self.assertIn("StructuredOutput", contents(rows, "tool_use"))
         self.assertIn("tool-reply", contents(rows, "tool_result"))
         kinds = [e["type"] for e in rows]
@@ -562,21 +562,21 @@ sys.stdout.buffer.write(data)
         items = [
             {"type": "thread.started", "thread_id": "thread"},
             {"type": "turn.started"},
-            item("reasoning", text="公開要約"),
+            item("reasoning", text="公開要約"),  # i18n fixture
             item("command_execution", "started", 1, command="echo sample", status="in_progress"),
             item("command_execution", "completed", 1, command="echo sample", status="completed",
                  aggregated_output="exec-reply", exit_code=0),
             item("file_change", "started", 2, status="in_progress", **change),
             item("file_change", "completed", 2, status="completed", **change),
-            item("agent_message", number=3, text="本文"),
+            item("agent_message", number=3, text="本文"),  # i18n fixture
             {"type": "turn.completed", "usage": {"input_tokens": 10}},
             {"type": "turn.failed", "error": {"message": "turn-failure"}},
             {"type": "error", "message": "provider-failure"},
         ]
         rows = self.emit(b"WARNING: sample\n" + jsonl(*items), provider=CODEX)
         self.assertIn("WARNING: sample", contents(rows))
-        self.assertIn("公開要約", contents(rows, "status", "text"))
-        self.assertIn("本文", contents(rows, "text"))
+        self.assertIn("公開要約", contents(rows, "status", "text"))  # i18n fixture
+        self.assertIn("本文", contents(rows, "text"))  # i18n fixture
         self.assertIn("echo sample", contents(rows, "tool_use"))
         self.assertIn("exec-reply", contents(rows, "tool_result"))
         self.assertIn("edit.txt", contents(rows, "tool_use", "tool_result"))
@@ -611,7 +611,7 @@ sys.stdout.buffer.write(data)
         denied.mkdir()
         for path in (missing, denied):
             proc = self.invoke(*self.run_args(command=[path]), expected=1)
-            self.assertRegex(proc.stderr, "(?i)" + path.name + "|実行|起動|permission|access|権限")
+            self.assertRegex(proc.stderr, "(?i)" + re.escape(path.name) + "|execute|launch|permission|access|denied")
         if self.log.exists():
             self.log.unlink()
         setup = """
@@ -621,7 +621,7 @@ def fail_open(name, args):
 sys.addaudithook(fail_open)
 """
         proc = self.invoke(*self.run_args(), setup=setup, expected=1)
-        self.assertRegex(proc.stderr, "denied|stream.jsonl|ログ")
+        self.assertRegex(proc.stderr, r"(?i)denied|stream\.jsonl|log")
         self.assertFalse((self.root / "child-started").exists())
         self.assertFalse(self.log.exists())
         with self.subTest("append"):
@@ -629,7 +629,7 @@ sys.addaudithook(fail_open)
                 import resource
             except ImportError:
                 self.skipTest("RLIMIT_FSIZE unavailable")
-            # 通常の start は書けるが、次の大きな行は書けない。上限は隔離 CLI のみ。
+            # Limit just the isolated CLI so start fits but the next large line fails.
             setup = """
 import resource, signal
 signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
@@ -643,13 +643,13 @@ print("payload" * 5000, flush=True)
 time.sleep(1)
 """
             proc = self.invoke(*self.run_args(code=code), setup=setup, expected=1)
-            self.assertRegex(proc.stderr, "(?i)stream|log|ログ|file|ファイル|書き込|出力|size|I/O")
+            self.assertRegex(proc.stderr, "(?i)stream|log|file|writ|output|size|I/O")
             pid = int((self.root / "child-pid").read_text())
             with self.assertRaises(ProcessLookupError):
                 os.kill(pid, 0)
 
     def test_fm_142_claude_handoff(self):
-        obj = {"担当": "検証", "detail": [None, True, 0]}
+        obj = {"担当": "検証", "detail": [None, True, 0]}  # i18n fixture
         candidate = {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "StructuredOutput", "input": {"earlier": True}}]}}
         self.emit(jsonl(candidate, result({"old": True}), result(obj)),
@@ -670,7 +670,7 @@ time.sleep(1)
             self.emit(data, "--handoff-out", self.out, provider=CLAUDE, expected=1)
 
     def test_fm_144_codex_handoff(self):
-        obj = {"text": "日本語\n二行目", "nested": [{}]}
+        obj = {"text": "日本語\n二行目", "nested": [{}]}  # i18n fixture
         data = jsonl(message('{"old":true}'), item("reasoning", text="{}"),
                      item("agent_message", number=2, text=json.dumps(obj, ensure_ascii=False)),
                      {"type": "turn.completed", "usage": {"output_tokens": 3}})
@@ -688,7 +688,7 @@ time.sleep(1)
             self.emit(data, "--handoff-out", self.out, provider=CODEX, expected=1)
 
     def test_fm_146_handoff_atomic(self):
-        # 宛先への直接書き込みを検出し、rename/link で公開される瞬間の内容も確認する。
+        # Detect direct writes and inspect the file at publication by rename or link.
         setup = """
 import json
 def observe(name, args):
@@ -712,7 +712,7 @@ sys.addaudithook(observe)
         self.assertEqual(list(target.iterdir()), [self.out])
         saved = self.out.read_bytes()
         self.assertEqual(json.loads(saved), {"complete": True})
-        self.reject(self.run_args(*options, provider=CLAUDE), "report|存在|上書|handoff|出力")
+        self.reject(self.run_args(*options, provider=CLAUDE), "report|exist|overwrite|handoff|output")
         self.assertEqual(self.out.read_bytes(), saved)
 
     def test_fm_147_watch_once(self):
@@ -771,14 +771,14 @@ sys.addaudithook(observe)
         self.assertRegex(out, "(?s)before-ok.*after-ok")
         with self.follow("--from-start") as tick:
             self.assertRegex(tick(), "(?s)before-ok.*after-ok")
-            line = jsonl(event("完成まで待機"))
-            split = line.index("完".encode()) + 1
+            line = jsonl(event("完成まで待機"))  # i18n fixture
+            split = line.index("完".encode()) + 1  # i18n fixture
             with self.log.open("ab", buffering=0) as log:
                 log.write(line[:split])
-                self.assertNotIn("完成", tick())
+                self.assertNotIn("完成", tick())  # i18n fixture
                 log.write(line[split:])
-                self.assertEqual(tick().count("完成まで待機"), 1)
-                self.assertNotIn("完成", tick())
+                self.assertEqual(tick().count("完成まで待機"), 1)  # i18n fixture
+                self.assertNotIn("完成", tick())  # i18n fixture
 
     def test_fm_151_watch_truncate(self):
         write(self.log, jsonl(event("original" * 100)))
@@ -797,17 +797,17 @@ sys.addaudithook(observe)
     def test_fm_152_watch_sanitize(self):
         unsafe = ("\x1b[2J\x1b[H\x1b[999m\x1b]52;c;YQ==\x07\x1b]8;;https://example.invalid\x1b\\"
                   "\x1b]8;;\x1b\\\x07\r\b\x9b2J")
-        write(self.log, jsonl(event("本文" + unsafe), event("実行", type="tool_use", tool=unsafe),
-                              event("結果" + unsafe, type="tool_result", summary=unsafe),
-                              event("失敗" + unsafe, type="error", is_error=True),
-                              event("見出し", role=unsafe, provider=unsafe, timestamp=unsafe),
-                              event("正常終了")))
+        write(self.log, jsonl(event("本文" + unsafe), event("実行", type="tool_use", tool=unsafe),  # i18n fixture
+                              event("結果" + unsafe, type="tool_result", summary=unsafe),  # i18n fixture
+                              event("失敗" + unsafe, type="error", is_error=True),  # i18n fixture
+                              event("見出し", role=unsafe, provider=unsafe, timestamp=unsafe),  # i18n fixture
+                              event("正常終了")))  # i18n fixture
         for tty, flags in ((False, []), (True, []), (True, ["--no-color"])):
             setup = f"sys.stdout.isatty = lambda: {tty}"
             proc = self.invoke("watch", "--root", self.root, "--once", *flags, setup=setup)
             out = proc.stdout + proc.stderr
-            self.assertIn("本文", proc.stdout)
-            self.assertIn("正常終了", proc.stdout)
+            self.assertIn("本文", proc.stdout)  # i18n fixture
+            self.assertIn("正常終了", proc.stdout)  # i18n fixture
             self.assertNotIn("\x1b[999m", out)
             if tty and not flags:
                 out = re.sub(r"\x1b\[[0-9;]*m", "", out)
@@ -816,7 +816,7 @@ sys.addaudithook(observe)
     def test_fm_153_watch_interval(self):
         for interval in ("0", "-1", "bad", "NaN", "inf", "-inf"):
             self.reject(["watch", "--root", self.root, "--poll-interval=" + interval],
-                        "poll-interval|interval|間隔", usage=True)
+                        "poll-interval|interval", usage=True)
         write(self.log, jsonl(event("positive")))
         with self.follow("--from-start") as tick:
             self.assertIn("positive", tick())
@@ -832,17 +832,17 @@ sys.addaudithook(observe)
 
     def test_fm_158_large_json_line(self):
         size = 256 * 1024 + 1
-        text = "assistant-begin" + "a" * size + "本文末尾"
-        reply = "tool-begin" + "b" * size + "結果末尾"
-        obj = {"large": "c" * size + "報告末尾"}
+        text = "assistant-begin" + "a" * size + "本文末尾"  # i18n fixture
+        reply = "tool-begin" + "b" * size + "結果末尾"  # i18n fixture
+        obj = {"large": "c" * size + "報告末尾"}  # i18n fixture
         data = jsonl({"type": "assistant", "message": {"id": "large", "content": [
             {"type": "text", "text": text}, {"type": "tool_use", "id": "t", "name": "tool", "input": {}}]}},
             {"type": "user", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "t", "content": reply}]}}, result(obj))
         self.assertTrue(all(len(line) > 256 * 1024 for line in data.splitlines()))
         rows = self.emit(data, "--handoff-out", self.out, provider=CLAUDE)
-        self.assertTrue(text in contents(rows, "text"), "assistant 本文の欠落")
-        self.assertTrue(reply in contents(rows, "tool_result"), "tool_result の欠落")
+        self.assertTrue(text in contents(rows, "text"), "Missing assistant text")
+        self.assertTrue(reply in contents(rows, "tool_result"), "Missing tool result")
         self.assertEqual(json.loads(self.out.read_text(encoding="utf-8")), obj)
         out = self.once()
         self.assertIn("assistant-begin", out)
@@ -857,18 +857,18 @@ sys.addaudithook(observe)
         self.fixture.doctor("error", LOG.as_posix())
 
     def test_fm_160_unicode_path_crlf(self):
-        name = "my-oss/検証 app"
+        name = "my-oss/検証 app"  # i18n fixture
         path = self.project_at(self.root / name) / LOG
-        data = jsonl(message("最初の行"), item("agent_message", number=1, text="末尾の行")).replace(b"\n", b"\r\n")
+        data = jsonl(message("最初の行"), item("agent_message", number=1, text="末尾の行")).replace(b"\n", b"\r\n")  # i18n fixture
         rows = self.emit(data, "--project", name, provider=CODEX, path=path)
         for text in (contents(rows, "text"), self.once(name, "--from-start", "--no-color")):
-            self.assertRegex(text, "(?s)最初の行.*末尾の行")
+            self.assertRegex(text, "(?s)最初の行.*末尾の行")  # i18n fixture
             self.assertNotIn("\ufffd", text)
             self.assertNotIn("\r", text.replace("\r\n", "\n"))
         self.assertFalse(self.log.exists())
 
     def test_fm_161_publish_and_revalidate(self):
-        # 排他作成の直前に同名ファイルを置き、削除の試みも監査する。
+        # Create a competitor just before exclusive creation and audit deletion attempts.
         collision = """
 from pathlib import Path
 existing = None
@@ -890,14 +890,14 @@ sys.addaudithook(observe)
             target = directory / self.out.name
             code = "import sys\n"
             if case == "revalidate":
-                # 起動前の検証を通過した後、子の終了までに保存先を既存にする。
+                # Occupy the destination after preflight and before child exit.
                 code += "with open(sys.argv[1], 'xb') as f: f.write(b'original')\n"
             code += "sys.stdout.buffer.write(sys.stdin.buffer.read())"
             args = self.run_args("--handoff-out", target, provider=CODEX, code=code, args=[target])
             before = len(self.records()) if self.log.exists() else 0
             proc = self.invoke(*args, data=jsonl(message('{"ok":true}')), expected=1,
                                setup=collision if case == "collision" else "")
-            self.assertRegex(proc.stderr, r"(?i)handoff|保存|存在|上書")
+            self.assertRegex(proc.stderr, r"(?i)handoff|sav|exist|overwrite")
             if case == "collision":
                 self.assertNotIn("unlink-existing", proc.stderr)
                 self.assertFalse(os.path.lexists(target))
@@ -911,7 +911,7 @@ sys.addaudithook(observe)
         self.fixture.variants(("collision", "revalidate"), check)
 
     def test_fm_162_stream_and_handoff_edges(self):
-        # 孫が stdout を継承した場合と同じく、子終了後も書き込み端を開いておく。
+        # Keep the write end open after exit as if a grandchild had inherited stdout.
         hold_pipe = """
 import subprocess
 spawn = subprocess.Popen
@@ -928,11 +928,11 @@ subprocess.Popen = launch
             if case == "claude":
                 delta = {"type": "stream_event", "event": {
                     "type": "content_block_delta", "index": 0,
-                    "delta": {"type": "text_delta", "text": "甲"}}}
+                    "delta": {"type": "text_delta", "text": "甲"}}}  # i18n fixture
                 assistant = {"type": "assistant", "message": {
-                    "id": "m1", "content": [{"type": "text", "text": "甲"}]}}
+                    "id": "m1", "content": [{"type": "text", "text": "甲"}]}}  # i18n fixture
                 rows = self.emit(jsonl(delta, assistant), provider=CLAUDE)
-                self.assertEqual(contents(rows, "text"), "甲")
+                self.assertEqual(contents(rows, "text"), "甲")  # i18n fixture
                 return
 
             target = self.root / (case + ".json")
@@ -948,15 +948,15 @@ subprocess.Popen = launch
             self.check_run(rows, CODEX, exit_code=0)
             self.assertIn('{"old":true}', contents(rows, "text"))
             if case == "U6":
-                self.assertRegex(proc.stderr, "打ち切|パイプ|閉じ|読み取り")
+                self.assertRegex(proc.stderr, r"(?i)cut short|cut off|truncat|pipe|clos|read|drain")
             self.assertEqual((proc.returncode, os.path.lexists(target)), (1, False), proc.stderr)
-            self.assertRegex(proc.stderr, r"(?i)handoff|agent_message|応答|打ち切|読み取り")
+            self.assertRegex(proc.stderr, r"(?i)handoff|agent_message|response|cut short|truncat|read")
             self.assertIn("error", [e["type"] for e in rows])
 
         self.fixture.variants(("claude", "unfinished", "U6"), check)
 
     def test_fm_163_watch_flush_and_overflow(self):
-        # 実際に flush した位置と最初のポーリング終了位置を区別する。
+        # Distinguish the actual flush point from the end of the first poll.
         probe = """
 flush = sys.stdout.flush
 def mark():

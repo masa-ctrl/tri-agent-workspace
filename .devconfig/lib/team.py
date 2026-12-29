@@ -1,8 +1,9 @@
-"""チーム設定（3席の担当）の読み込み、検証、解決。
+"""Load, validate and resolve the team settings (who fills the three seats).
 
-設定は、組込みの standard、共有（team.json）、個人（team.local.json）、今回の指定の順に重ねる。
-どの層も、上位の指定で隠れる場合を含めて必ず検証する。ファイルへの書き込みと外部 AI の起動は
-行わない。設定には私的な指示も書けるため、エラーにはファイルの内容や値を含めない。
+The layers apply in this order: the built-in standard, shared (team.json), personal
+(team.local.json) and the current command. Every layer is always validated, even where a higher
+one hides it. This module never writes files or starts an external AI. The settings can hold
+private instructions, so errors never include file contents or values.
 """
 
 import json
@@ -15,7 +16,7 @@ FIELDS = ("provider", "model", "prompt")
 
 STANDARD = "standard"
 CUSTOM = "custom"
-# 担当は ROLES と同じ順に並べる。
+# Listed in the same order as ROLES.
 PRESETS = {
     STANDARD: ("antigravity", "claude-code", "codex"),
     "claude-codex": ("codex", "claude-code", "codex"),
@@ -32,23 +33,23 @@ SHARED = TEAM_DIR / "team.json"
 LOCAL = Path(".local", "team.local.json")
 
 LEGACY_NOTICE = (
-    "旧形式のプロジェクトです（.tri-agent/ がありません）。team show の結果は standard を基にした"
-    "参考値で、共有の担当は AGENTS.md のロール表が優先します。"
-    "移行する場合は .devconfig/README.md の手順に従ってください")
+    "This project uses the old format (no .tri-agent/). The team show result is only a reference "
+    "based on standard. The role table in AGENTS.md takes precedence for the shared seats. "
+    "To migrate, follow the steps in .devconfig/README.md")
 
 
 class TeamError(ValueError):
-    """利用者に説明できる、チーム設定の誤り。"""
+    """An explainable mistake in the team settings."""
 
 
-# --- 割当の組み立て ----------------------------------------------------------
+# --- Building assignments ----------------------------------------------------
 
 
 def merge(base, layer):
-    """base に layer を重ねた新しい割当を返す。
+    """Return a new assignment with layer applied over base.
 
-    model は provider に固有なので、provider が変われば下位の model を引き継がない。
-    prompt は席への指示なので、上書きされるまで残す。
+    model belongs to a provider, so a lower-level model is dropped when the provider changes.
+    prompt is an instruction for the seat, so it stays until it is overridden.
     """
     merged = {role: dict(fields) for role, fields in base.items()}
     for role, fields in layer.items():
@@ -64,50 +65,50 @@ def preset(name):
 
 
 def parse_assignments(values):
-    """`ROLE=PROVIDER` の一覧を、設定の1層と同じ形に変換する。"""
+    """Convert a list of `ROLE=PROVIDER` to the same form as one settings layer."""
     layer = {}
     for value in values or ():
         role, _, provider = value.partition("=")
         if role not in ROLES or provider not in PROVIDERS:
             raise TeamError(
-                "--assign は ROLE=PROVIDER の形式で指定してください"
-                f"（ROLE: {', '.join(ROLES)}。PROVIDER: {', '.join(PROVIDERS)}）")
+                "Use the form --assign ROLE=PROVIDER "
+                f"(ROLE: {', '.join(ROLES)}. PROVIDER: {', '.join(PROVIDERS)})")
         if role in layer:
-            raise TeamError(f"--assign で同じロールを複数回指定できません: {role}")
+            raise TeamError(f"--assign can be given only once for each role: {role}")
         layer[role] = {"provider": provider}
     return layer
 
 
 def compose(name, assignments):
-    """新規プロジェクトの割当を、プリセット名と個別の指定から組み立てる。"""
+    """Build the assignment of a new project from a preset name and single assignments."""
     if name != CUSTOM:
         return merge(preset(name), assignments)
     missing = [role for role in ROLES if role not in assignments]
     if missing:
-        raise TeamError("--team custom では3席すべてに --assign が必要です"
-                        f"（不足: {', '.join(missing)}）")
+        raise TeamError("--team custom requires --assign for all three seats "
+                        f"(missing: {', '.join(missing)})")
     return assignments
 
 
-# --- 検証と読み込み ----------------------------------------------------------
+# --- Validation and loading --------------------------------------------------
 
 
 def check_object(value, label, allowed, required=()):
     if not isinstance(value, dict) or not value:
-        raise TeamError(f"{label} は空でないオブジェクトにしてください")
+        raise TeamError(f"{label} must be a non-empty object")
     if any(key not in allowed for key in value):
-        raise TeamError(f"{label} に未知のキーがあります。使えるキー: {', '.join(allowed)}")
+        raise TeamError(f"{label} has an unknown key. Allowed keys: {', '.join(allowed)}")
     missing = [key for key in required if key not in value]
     if missing:
-        raise TeamError(f"{label} に必須のキーがありません: {', '.join(missing)}")
+        raise TeamError(f"{label} is missing required keys: {', '.join(missing)}")
 
 
 def validate(data, complete):
-    """設定1ファイル分を検証して roles を返す。complete なら3席すべての provider を求める。"""
-    check_object(data, "最上位", ("version", "roles"), ("version", "roles"))
-    # Python では True == 1 == 1.0 なので、型も調べる。
+    """Validate one settings file and return roles. With complete, all seats need a provider."""
+    check_object(data, "the top level", ("version", "roles"), ("version", "roles"))
+    # True == 1 == 1.0 in Python, so check the type too.
     if type(data["version"]) is not int or data["version"] != 1:
-        raise TeamError("version は整数の 1 にしてください")
+        raise TeamError("version must be the integer 1")
     roles = data["roles"]
     check_object(roles, "roles", ROLES, ROLES if complete else ())
     for role, fields in roles.items():
@@ -116,17 +117,17 @@ def validate(data, complete):
         for key, value in fields.items():
             if key == "provider":
                 if value not in PROVIDERS:
-                    raise TeamError(f"{label}.{key} は次から選んでください: {', '.join(PROVIDERS)}")
+                    raise TeamError(f"{label}.{key} must be one of: {', '.join(PROVIDERS)}")
             elif not isinstance(value, str) or not value.strip():
-                raise TeamError(f"{label}.{key} は空白だけではない文字列にしてください")
+                raise TeamError(f"{label}.{key} must be a string that is not blank")
     return roles
 
 
 def unique_keys(pairs):
-    """重複キーを拒否する。json の既定では、後の値が黙って採用される。"""
+    """Reject duplicate keys. By default json silently keeps the last value."""
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise TeamError("キーが重複しています")
+        raise TeamError("duplicate key")
     return result
 
 
@@ -137,18 +138,19 @@ def read_layer(path, complete):
     except TeamError as exc:
         reason = str(exc)
     except UnicodeDecodeError:
-        reason = "UTF-8 ではありません"
+        reason = "not UTF-8"
     except json.JSONDecodeError as exc:
-        reason = f"JSON の構文に誤りがあります: {exc.lineno} 行 {exc.colno} 列"
+        reason = f"JSON syntax error at line {exc.lineno}, column {exc.colno}"
     except (ValueError, RecursionError):
-        reason = "JSON として解釈できません"
-    raise TeamError(f"チーム設定が不正です: {path}（{reason}）")
+        reason = "cannot be read as JSON"
+    raise TeamError(f"Invalid team settings: {path} ({reason})")
 
 
 def is_present(path):
-    """リンク切れも含めて存在すれば True。
+    """Return True if path exists, including a broken link.
 
-    os.path.lexists は権限不足でも False を返し、設定を黙って無視することになるため使わない。
+    os.path.lexists is not used, because it also returns False on a permission error and the
+    settings would then be ignored silently.
     """
     try:
         os.lstat(path)
@@ -158,16 +160,16 @@ def is_present(path):
 
 
 def require_plain(project, relative, directory=False):
-    """project（解決済み）の中に、リンクを介さない実体があることを確かめる。"""
+    """Require a real entry inside project (already resolved), not reached through a link."""
     path = project / relative
-    kind = "ディレクトリ" if directory else "ファイル"
+    kind = "directory" if directory else "file"
     if not is_present(path):
-        raise TeamError(f"必要な{kind}がありません: {path}")
-    # Windows のジャンクションは is_symlink で分からないため、解決後のパスも比べる。
+        raise TeamError(f"Required {kind} is missing: {path}")
+    # is_symlink does not detect Windows junctions, so compare the resolved path too.
     if path.is_symlink() or os.path.normcase(path.resolve()) != os.path.normcase(path):
-        raise TeamError(f"チーム設定とロール規約にリンクは使えません: {path}")
+        raise TeamError(f"Team settings and role files cannot be links: {path}")
     if not (path.is_dir() if directory else path.is_file()):
-        raise TeamError(f"{kind}ではありません: {path}")
+        raise TeamError(f"Not a {kind}: {path}")
     return path
 
 
@@ -176,15 +178,16 @@ def check_role_document(project, role):
     try:
         text = path.read_bytes().decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise TeamError(f"ロール規約が UTF-8 ではありません: {path}") from None
+        raise TeamError(f"The role file is not UTF-8: {path}") from None
     if not text.strip():
-        raise TeamError(f"ロール規約が空です: {path}")
+        raise TeamError(f"The role file is empty: {path}")
 
 
 def is_legacy(project):
-    """チーム設定の導入前に作られたプロジェクトなら True。
+    """Return True if the project was created before team settings existed.
 
-    AGENTS.md がチーム設定を参照していれば、.tri-agent/ が失われた新形式なので含めない。
+    If AGENTS.md refers to the team settings, the project has the new format and has lost its
+    .tri-agent/, so it does not count.
     """
     if is_present(project / TEAM_DIR):
         return False
@@ -194,7 +197,7 @@ def is_legacy(project):
 
 
 def load(project, assignments=None):
-    """プロジェクト（解決済みのパス）の割当を解決し、(割当, 旧形式か) を返す。"""
+    """Resolve the assignment of project (a resolved path). Return (assignment, is legacy)."""
     legacy = is_legacy(project)
     if legacy:
         seats = preset(STANDARD)
@@ -211,35 +214,36 @@ def load(project, assignments=None):
     return merge(seats, assignments or {}), legacy
 
 
-# --- 出力 --------------------------------------------------------------------
+# --- Output ------------------------------------------------------------------
 
 
 def to_json(seats):
-    """共有設定と同じ形の JSON を返す。端末の文字コードに左右されないよう ASCII にする。"""
+    """Return JSON in the form of the shared settings, in ASCII for any terminal encoding."""
     roles = {role: {key: seats[role][key] for key in FIELDS if key in seats[role]}
              for role in ROLES}
     return json.dumps({"version": 1, "roles": roles}, indent=2)
 
 
 def quote(text):
-    """1行の引用文字列にする。端末を操作する制御文字は、エスケープして表示する。"""
+    """Quote text on one line. Escape control characters that could affect the terminal."""
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii")
                    for c in json.dumps(text, ensure_ascii=False))
 
 
 def describe(seats):
-    """人が読むための一覧を返す。"""
+    """Return a list for people to read."""
     lines = []
     for role in ROLES:
         lines.append(f"{role}: {seats[role]['provider']}")
         lines += [f"    {key}: {quote(seats[role][key])}"
                   for key in ("model", "prompt") if key in seats[role]]
     services = len({seats[role]["provider"] for role in ROLES})
-    lines += ["", f"サービス数: {services}",
-              "重要の作業では3席を別々のセッションに分け、独立レビューは新規セッションで行ってください。"]
+    lines += ["", f"Services: {services}",
+              "For critical work, use a separate session for each of the three seats, "
+              "and always start a new session for the independent review."]
     if services < len(ROLES):
-        lines.append("同じサービスが複数の席を担当します。起動時にロールを明示してください。"
-                     "見落としが重なりやすいため、反例の確認を省かないでください。")
+        lines.append("One service fills several seats. Name the role when you start each session. "
+                     "Blind spots tend to overlap, so do not skip the counterexample checks.")
     if any("model" in seats[role] for role in ROLES):
-        lines.append("model は記録だけです。実在の確認や切り替えは行いません。")
+        lines.append("model is only a note. It is not verified, and models are not switched.")
     return "\n".join(lines)

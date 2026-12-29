@@ -1,10 +1,10 @@
-# 改行コードを OS によらず統一する
+# Use the same line endings on every OS
 * text=auto eol=lf
 
 *.sh text eol=lf
 *.py text eol=lf
 
-# Windows 用スクリプトは CRLF
+# Windows scripts use CRLF
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
