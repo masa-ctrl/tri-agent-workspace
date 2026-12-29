@@ -44,6 +44,8 @@ LEGACY_CODEX_SKILLS = Path(".codex", "skills")
 MANIFEST = Path(".local", "synced-skills.json")
 BACKUPS = Path(".local", "backups")
 LIVE_LOG = Path(".local", "live", "stream.jsonl")
+PROMPT_LIMIT = 1 << 20
+PROMPT_TOO_LARGE = f"larger than the limit of 1 MiB ({PROMPT_LIMIT:,} bytes)"
 UNTRACKED_PATHS = (".agents/skills", ".claude/skills", ".codex/skills", ".local")
 ROLE_DOCUMENTS = {role: (team.ROLES_DIR / f"{role}.md").as_posix() for role in team.ROLES}
 # Files that Git must always track. Without them, a clone lacks the seats and the rules.
@@ -320,6 +322,105 @@ def resolve_new_file(root, value, option):
     raise DevctlError(f"{option}: already exists and will not be overwritten: {value}")
 
 
+def resolve_prompt_file(root, value):
+    """Resolve the prompt file relative to the current directory, without opening it yet.
+
+    Return (path, lstat at the time of the check). Like resolve_new_file, walk the path from the
+    beginning, so that elements canceled by `..` are caught too. Of the links outside the root,
+    follow only aliases of the root itself or its ancestors (such as /tmp on macOS).
+    """
+    option = "--prompt-file"
+    if not value.strip():
+        raise DevctlError(f"The {option} path is empty")
+    # Path silently drops a trailing `/` or `/.`, so check before converting.
+    last = value
+    for separator in filter(None, (os.sep, os.altsep)):
+        last = last.rpartition(separator)[2]
+    if last in ("", "."):
+        raise DevctlError(f"{option}: the path refers to a directory: {value}")
+    given = Path.cwd() / expand_user(value)
+    current = Path(given.anchor)
+    names = given.parts[1:]
+    for index, name in enumerate(names):
+        if name == "..":
+            current = current.parent
+            continue
+        path = current / name
+        try:
+            status = os.lstat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            raise DevctlError(f"{option}: the file does not exist: {value}") from None
+        except OSError as exc:
+            raise DevctlError(f"{option}: cannot access the path: {value} ({exc})") from exc
+        actual = path.resolve()
+        # is_symlink does not detect Windows junctions, so compare the resolved path too.
+        linked = stat.S_ISLNK(status.st_mode) or (
+            os.path.normcase(actual) != os.path.normcase(path))
+        alias = not is_inside(path, root) and (actual == root or is_inside(root, actual))
+        if linked and not alias:
+            raise DevctlError(f"{option}: the path must not go through a link: {path}")
+        if index < len(names) - 1:
+            if not actual.is_dir():
+                raise DevctlError(f"{option}: the parent is not a directory: {path}")
+            current = actual
+            continue
+        if actual != root and not is_inside(actual, root):
+            raise DevctlError(f"{option}: the file is outside the workspace root: {value}")
+        if not stat.S_ISREG(status.st_mode):
+            raise DevctlError(f"{option}: not a regular file: {value}")
+        if status.st_nlink > 1:
+            raise DevctlError(f"{option}: hard-linked files are not allowed: {value}")
+        if status.st_size > PROMPT_LIMIT:
+            raise DevctlError(f"{option}: {PROMPT_TOO_LARGE}: {value}")
+        return path, status
+    raise DevctlError(f"{option}: not a regular file: {value}")
+
+
+def read_prompt(path, checked):
+    """Read the checked prompt file once and return its text. Errors never include the content.
+
+    Only what is read here is recorded and sent. Strict UTF-8 decoding keeps the bytes recoverable.
+    """
+    option = "--prompt-file"
+    # Neither block nor follow a link, even if the file was replaced by a FIFO or a link.
+    flags = os.O_RDONLY
+    for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
+        flags |= getattr(os, name, 0)
+    data = bytearray()
+    try:
+        descriptor = os.open(path, flags)
+        try:
+            before = os.fstat(descriptor)
+            if (not os.path.samestat(before, checked) or not stat.S_ISREG(before.st_mode)
+                    or before.st_nlink > 1):
+                raise DevctlError(f"{option}: the file was replaced during the checks: {path}")
+            while len(data) <= PROMPT_LIMIT:
+                chunk = os.read(descriptor, PROMPT_LIMIT + 1 - len(data))
+                if not chunk:
+                    break
+                data += chunk
+            after = os.fstat(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError as exc:
+        raise DevctlError(f"Cannot read the {option} file: {path} ({exc})") from exc
+    if len(data) > PROMPT_LIMIT:
+        raise DevctlError(f"{option}: {PROMPT_TOO_LARGE}: {path}")
+    if (len(data), before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise DevctlError(f"{option}: the file was changed while it was being read: {path}")
+    if after.st_nlink != 1:
+        raise DevctlError(f"{option}: the link count changed while the file was being read: {path}")
+    if b"\0" in data:
+        raise DevctlError(f"{option}: not text, because it contains a NUL character: {path}")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:  # do not chain it, because it contains bytes of the content
+        raise DevctlError(f"{option}: not valid UTF-8 text: {path}") from None
+    if not text.replace("\ufeff", "").strip():  # a BOM alone is not a prompt either
+        raise DevctlError(f"{option}: the prompt is empty: {path}")
+    return text
+
+
 def require_live_log(base):
     """Require the log path to be a real entry directly under base, or not created yet."""
     for directory in (LIVE_LOG.parent.parent, LIVE_LOG.parent):
@@ -327,8 +428,8 @@ def require_live_log(base):
     require_real(base, LIVE_LOG, directory=False)
 
 
-def require_distinct_outputs(outputs):
-    """Require that the outputs do not overlap each other, the log or the parents of the log.
+def require_distinct_paths(paths):
+    """Require that the input and outputs do not overlap each other, the log or its parents.
 
     Where case or Unicode normalization is ignored, different spellings can name the same file.
     """
@@ -336,11 +437,11 @@ def require_distinct_outputs(outputs):
         return tuple(unicodedata.normalize("NFC", part).casefold() for part in path.parts)
 
     seen = []
-    for label, path in outputs:
+    for label, path in paths:
         for other, other_key in seen:
             shorter, longer = sorted((key(path), other_key), key=len)
             if longer[:len(shorter)] == shorter:
-                raise DevctlError(f"The output paths of {label} and {other} conflict: {path}")
+                raise DevctlError(f"The paths of {label} and {other} conflict: {path}")
         seen.append((label, key(path)))
 
 
@@ -1025,15 +1126,21 @@ def command_run(args):
         raise DevctlError(f"--handoff-out does not support {args.provider} "
                           f"(supported: {', '.join(live.HANDOFFS)})")
     base = live_base(root, args.project)
-    outputs = {option: None if value is None else resolve_new_file(root, value, option)
-               for option, value in (("--raw-out", args.raw_out),
-                                     ("--handoff-out", args.handoff_out))}
-    require_distinct_outputs([("the event log", base / LIVE_LOG),
-                              *((k, v) for k, v in outputs.items() if v is not None)])
-    handoff = outputs["--handoff-out"]
+    log = base / LIVE_LOG
+    paths = {}
+    if args.prompt_file is not None:
+        paths["--prompt-file"], checked = resolve_prompt_file(root, args.prompt_file)
+        if os.path.lexists(log):
+            live.require_private(os.lstat(log), log)
+    for option, value in (("--raw-out", args.raw_out), ("--handoff-out", args.handoff_out)):
+        if value is not None:
+            paths[option] = resolve_new_file(root, value, option)
+    require_distinct_paths([("the event log", log), *paths.items()])
+    prompt = None if args.prompt_file is None else read_prompt(paths["--prompt-file"], checked)
+    handoff = paths.get("--handoff-out")
     return live.run(
-        args.child, task_id=args.task_id, role=args.role, provider=args.provider,
-        log_path=base / LIVE_LOG, raw_path=outputs["--raw-out"], handoff_path=handoff,
+        args.child, task_id=args.task_id, role=args.role, provider=args.provider, prompt=prompt,
+        log_path=log, raw_path=paths.get("--raw-out"), handoff_path=handoff,
         verify_log=lambda: require_live_log(base),
         # Check again just before saving, in case the path was replaced during the run.
         verify_handoff=lambda: resolve_new_file(root, str(handoff), "--handoff-out"))
@@ -1042,6 +1149,7 @@ def command_run(args):
 def command_watch(args):
     base = live_base(resolve_root(args.root), args.project_path)
     live.watch(base / LIVE_LOG, verify_log=lambda: require_live_log(base),
+               view=args.view or live.VIEWS[0],
                from_start=args.from_start, once=args.once, interval=args.poll_interval,
                color=not args.no_color and sys.stdout.isatty())
     return 0
@@ -1447,7 +1555,8 @@ def build_parser():
         "run", command_run, "Run an agent CLI and record its progress in the event log",
         allow_abbrev=False,
         usage="devctl.py run [--project PATH] --role ROLE --provider PROVIDER --task-id TASK_ID"
-              " [--handoff-out PATH] [--raw-out PATH] [--root PATH] -- <command> [args...]",
+              " [--prompt-file PATH] [--handoff-out PATH] [--raw-out PATH] [--root PATH]"
+              " -- <command> [args...]",
         epilog="The output of the command is not shown. Use devctl.py watch in another terminal.")
     run.add_argument("--project", action=StoreOnce, metavar="PATH",
                      help="project that holds the log (default: the workspace root)")
@@ -1457,6 +1566,10 @@ def build_parser():
                      help="service to run, which decides how the output is read")
     run.add_argument("--task-id", action=StoreOnce, required=True, metavar="TASK_ID",
                      help="task ID")
+    run.add_argument("--prompt-file", action=StoreOnce, metavar="PATH",
+                     help="prompt to send to the stdin of the command (UTF-8, up to 1 MiB). "
+                          "The full text is recorded in the event log. If omitted, the command "
+                          "inherits stdin and the prompt is not recorded")
     run.add_argument("--handoff-out", action=StoreOnce, metavar="PATH",
                      help=f"new file for the final report only, as one JSON object "
                           f"({' and '.join(live.HANDOFFS)} only)")
@@ -1468,6 +1581,10 @@ def build_parser():
                         allow_abbrev=False)
     watch.add_argument("project_path", nargs="?", metavar="<project_path>",
                        help="show the log of the workspace root if omitted")
+    # StoreOnce treats any initial value but None as given, so command_watch fills in the default.
+    watch.add_argument("--view", action=StoreOnce, choices=live.VIEWS,
+                       help="what to show (default: compact). compact shows the conversation and "
+                            "tool summaries, chat only the conversation, and raw every event")
     watch.add_argument("--from-start", action="store_true",
                        help="show the existing lines too (default: new lines only)")
     watch.add_argument("--no-color", action="store_true", help="turn colors off")

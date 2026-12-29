@@ -1,4 +1,4 @@
-# .devconfig: rules, templates and the management CLI (v2.5)
+# .devconfig: rules, templates and the management CLI (v2.6)
 
 [English](#english) | [日本語](#日本語)
 
@@ -164,30 +164,48 @@ python3 .devconfig/devctl.py watch my-oss/demo-app
 # Terminal 2: run Claude Code
 python3 .devconfig/devctl.py run --project my-oss/demo-app \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --prompt-file my-oss/demo-app/.local/tasks/IMPL-001-design.md \
   --raw-out my-oss/demo-app/.local/handoff/IMPL-001-raw.jsonl \
-  -- claude -p --output-format stream-json --verbose --include-partial-messages \
-  < my-oss/demo-app/.local/tasks/IMPL-001-design.md
+  -- claude -p --output-format stream-json --verbose --include-partial-messages
 ```
 
-For Codex, use `--provider codex` and pass `codex exec --json - < task.md` after `--`.
+For Codex, use `--provider codex` and pass `codex exec --json -` after `--`.
+
+There are two ways to give the agent its prompt.
+
+- **Recorded**: `--prompt-file <path>` sends the file to the command's stdin and records the full text in the log, so `watch` can show the request next to the replies. Never put secrets such as credentials in this file.
+- **Not recorded**: Without `--prompt-file`, the command inherits stdin, for example from `< task.md`. `run` does not record what it receives there. Text that the agent itself prints is still logged.
 
 The log is `.local/live/stream.jsonl` in the project, or in `<WORKSPACE_ROOT>` without `--project`. Each line follows `schemas/live-stream.schema.json`. The log is only ever appended to. You can delete it when no `run` is active.
 
 | `run` option | Meaning |
 |---|---|
 | `--role`, `--provider`, `--task-id` | Required. Who is working on what |
+| `--prompt-file <path>` | Send this file to the command and record its full text. It must be UTF-8 text of 1 MiB or less, and not blank |
 | `--handoff-out <path>` | Save only the final report, extracted as one JSON object: `structured_output` for Claude Code, the last `agent_message` for Codex. If it cannot be extracted, nothing is saved and `run` exits with `1`. Not available for `antigravity` |
 | `--raw-out <path>` | Save the raw output (stdout) exactly as received |
 
 | `watch` option | Meaning |
 |---|---|
 | (none) | Show new events only, until you press Ctrl+C |
+| `--view <mode>` | Choose `compact` (default), `chat` or `raw`. See the table below |
 | `--from-start` | Show the existing events first |
 | `--once` | Show the existing events and exit |
 | `--poll-interval <sec>`, `--no-color` | Change the polling interval (0.5 seconds by default), or turn colors off |
 
+| `--view` | What it shows |
+|---|---|
+| `compact` (default) | Prompts, replies, published reasoning, one line per tool call, failed tool results, and diagnostics |
+| `chat` | Prompts, replies and errors only |
+| `raw` | Every event in the log, including tool inputs and results in full |
+
+- The view changes only the display. The log always keeps every event, so you can replay it in another view with `--once --view raw`. All views show errors and failed exits.
+- `compact` and `chat` lay out a handoff report as a readable summary. This does not mean that the report was saved or approved. Check the exit code of `run` and the `--handoff-out` file.
 - `--raw-out` and `--handoff-out` never overwrite an existing file. Relative paths start from the current directory. The path must be inside the workspace, its parent directory must exist, and it must not pass through a symlink.
-- The log and the `--raw-out` file can contain secrets, such as prompts, source code and credentials printed by a tool. Do not share them. `.local/` is ignored by Git in generated projects. If you track `<WORKSPACE_ROOT>` itself with Git, ignore `.local/` there too.
+- `--prompt-file` must also be inside the workspace. Symlinks and hard links are rejected, as is a file that is also the log or an output.
+- With `--prompt-file`, `run` stops before starting the command if other users can access an existing log. Restrict it with `chmod 600`. Windows ACLs are not checked.
+- With `--prompt-file`, use a command that reads its stdin. If the prompt cannot be delivered, no handoff is saved, and `run` exits with `1` or with the command's own failure code.
+- The log and the `--raw-out` file can contain secrets, such as prompts, source code and credentials printed by a tool. Keep them on your machine and do not share them. Secrets inside a command are not masked, either in the log or in `watch`. `.local/` is ignored by Git in generated projects. If you track `<WORKSPACE_ROOT>` itself with Git, ignore `.local/` there too.
 - `run` does not grant permissions or replace approval. Pass the same permission options to the CLI as you would without it.
 - If a signal ends the command, the exit code is 128 plus the signal number. Ctrl+C stops the command and returns `130`.
 - On Windows, `cmd.exe` interprets the arguments of `.cmd` and `.bat` files. `run` rejects arguments that would be altered, such as those containing `%` or line breaks. Use the `.exe` version of the CLI, or pass the text through standard input.
@@ -517,30 +535,48 @@ python3 .devconfig/devctl.py watch my-oss/demo-app
 # 端末2: Claude Code を実行する
 python3 .devconfig/devctl.py run --project my-oss/demo-app \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --prompt-file my-oss/demo-app/.local/tasks/IMPL-001-design.md \
   --raw-out my-oss/demo-app/.local/handoff/IMPL-001-raw.jsonl \
-  -- claude -p --output-format stream-json --verbose --include-partial-messages \
-  < my-oss/demo-app/.local/tasks/IMPL-001-design.md
+  -- claude -p --output-format stream-json --verbose --include-partial-messages
 ```
 
-Codex では `--provider codex` を指定し、`--` の後に `codex exec --json - < task.md` を渡す。
+Codex では `--provider codex` を指定し、`--` の後に `codex exec --json -` を渡す。
+
+依頼文の渡し方は2つある。
+
+- **記録する**: `--prompt-file <path>` を指定すると、ファイルの内容を子の標準入力に送り、全文をログに記録する。`watch` で依頼と返答を並べて読める。このファイルに認証情報などの機密情報を書かない。
+- **記録しない**: `--prompt-file` を省略すると、子は `< task.md` などの標準入力をそのまま引き継ぐ。そこに渡した依頼文を `run` は記録しない。ただし、エージェント自身が出力した内容はログに残る。
 
 ログは、プロジェクトの `.local/live/stream.jsonl` に追記する。`--project` を省略した場合は、`<WORKSPACE_ROOT>` の同じ場所を使う。各行の形式は `schemas/live-stream.schema.json` で定める。ログは自動では削除されない。不要になったら、`run` が動いていないときに削除してよい。
 
 | `run` のオプション | 意味 |
 |---|---|
 | `--role`、`--provider`、`--task-id` | 必須。誰が、どのサービスで、何の作業をするか |
+| `--prompt-file <path>` | ファイルの内容を子に渡し、全文を記録する。1 MiB 以下の UTF-8 テキストに限り、空のファイルは使えない |
 | `--handoff-out <path>` | 最終報告の JSON object だけを抽出して保存する。Claude Code では `structured_output`、Codex では最後の `agent_message` を使う。抽出できなければ何も保存せず、終了コード `1` を返す。`antigravity` では使えない |
 | `--raw-out <path>` | 子の標準出力を、加工せずそのまま保存する |
 
 | `watch` のオプション | 意味 |
 |---|---|
 | なし | 追記分だけを、Ctrl+C を押すまで表示する |
+| `--view <mode>` | 表示モードを `compact`（既定）、`chat`、`raw` から選ぶ。違いは次の表を参照 |
 | `--from-start` | 既存の行も先頭から表示する |
 | `--once` | 既存の行をすべて表示して終了する |
 | `--poll-interval <sec>`、`--no-color` | 確認の間隔を変える（既定は0.5秒）。色を付けない |
 
+| `--view` | 表示する内容 |
+|---|---|
+| `compact`（既定） | 依頼、発言、公開された思考、ツール実行の1行要約、失敗したツールの結果、診断 |
+| `chat` | 依頼、発言、エラーだけ |
+| `raw` | ログの全イベント。ツールの入力と結果も全文を表示する |
+
+- 表示モードで変わるのは表示だけである。ログには常に全イベントが残るので、`--once --view raw` などで後から別のモードで読み直せる。エラーと異常終了は、どのモードでも表示する。
+- `compact` と `chat` は、引き継ぎ報告を読みやすく整形する。整形された表示は、報告の保存や承認が済んだことを意味しない。`run` の終了コードと `--handoff-out` のファイルで確かめる。
 - `--raw-out` と `--handoff-out` は新規ファイル限定で、既存のファイルを上書きしない。相対パスは現在のディレクトリを基準とする。ワークスペース内にあり、親ディレクトリが存在し、リンクを経由しないパスだけを使える。
-- ログと `--raw-out` の生出力には、依頼文、ソースコード、ツールが表示した認証情報などの機密情報が含まれることがある。共有しない。生成したプロジェクトでは `.local/` が Git から除外される。`<WORKSPACE_ROOT>` 自体を Git で管理する場合は、そこでも `.local/` を除外する。
+- `--prompt-file` にも、ワークスペース内のファイルだけを使える。symlink とハードリンク、ログや出力先と重なるファイルは拒否する。
+- `--prompt-file` を使うとき、既存のログに他の利用者がアクセスできる権限があれば、`run` は子を起動せずに終了する。`chmod 600` で制限する。Windows の ACL は検査しない。
+- `--prompt-file` は、標準入力を読むコマンドに使う。依頼文を送信できなければ引き継ぎ報告を保存せず、`1`、または子自身の失敗を表す終了コードを返す。
+- ログと `--raw-out` の生出力には、依頼文、ソースコード、ツールが表示した認証情報などの機密情報が含まれることがある。ローカル専用とし、共有しない。コマンドに含まれる機密値は、ログでも `watch` でもマスクされない。生成したプロジェクトでは `.local/` が Git から除外される。`<WORKSPACE_ROOT>` 自体を Git で管理する場合は、そこでも `.local/` を除外する。
 - `run` は権限を与えず、承認の代わりにもならない。CLI には、`run` を使わない場合と同じ権限の指定を渡す。
 - コマンドがシグナルで終了すると、終了コードは「128＋シグナル番号」になる。Ctrl+C ではコマンドを停止し、`130` を返す。
 - Windows では、`.cmd` と `.bat` の引数を `cmd.exe` が解釈する。`%` や改行など、内容が変わってしまう引数は `run` がエラーにする。`.exe` 版の CLI を使うか、標準入力で渡す。

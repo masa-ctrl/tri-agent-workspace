@@ -14,6 +14,7 @@ import queue
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -26,9 +27,12 @@ except ImportError:  # Windows
     fcntl = None
     import msvcrt
 
+from .team import ROLES
+
 VERSION = 1
-TYPES = ("start", "text", "tool_use", "tool_result", "status", "error", "end")
+TYPES = ("start", "prompt", "text", "tool_use", "tool_result", "status", "error", "end")
 REQUIRED = ("timestamp", "run_id", "task_id", "role", "provider", "type")
+VIEWS = ("compact", "chat", "raw")  # the first one is the default
 # The summary value for a continuation of the previous text. watch joins it without a header.
 CONTINUED = "continued"
 
@@ -37,6 +41,7 @@ QUEUE_CHUNKS = 64  # if log writes fall behind, make the child wait instead of u
 TICK_SECONDS = 0.1
 STOP_SECONDS = 5  # grace period before killing a child that ignores terminate
 DRAIN_SECONDS = 1  # time to read the remaining output of an interrupted child
+SEND_SECONDS = 1  # time to wait for the prompt sender thread after the child exits
 ORPHAN_SECONDS = 10  # time a silent grandchild may keep the pipes open after the child exits
 MAX_SLEEP_SECONDS = 86400  # avoid huge finite values that time.sleep cannot handle
 LOCK_OFFSET = 1 << 40  # Windows locks block I/O too, so use a position beyond the log content
@@ -269,12 +274,14 @@ class CodexEvents:
                            or item.get("exit_code") not in (None, 0))
         event_type = "tool_result" if done else "tool_use"
         if kind == "command_execution":
+            # A value that is not a string is no command and may hold anything, so do not record it.
             command = item.get("command")
-            command = command if isinstance(command, str) else to_json(command)
+            command = command if isinstance(command, str) else None
             if not done:
                 return [make(event_type, tool=kind, text=command)]
+            shown = OMITTED if command is None else command
             return [make(event_type, tool=kind, text=as_text(item.get("aggregated_output")),
-                         summary=f"{command} (exit code {item.get('exit_code')})",
+                         summary=f"{shown} (exit code {item.get('exit_code')})",
                          is_error=failed or None)]
         if kind == "file_change":
             changes = [as_dict(change) for change in as_list(item.get("changes"))]
@@ -437,15 +444,29 @@ def exclusive(descriptor):
         msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
 
 
+def require_private(status, path):
+    """Require that only the owner can access a log that will hold a full prompt (POSIX only)."""
+    mode = stat.S_IMODE(status.st_mode)
+    if os.name == "posix" and mode & 0o077:
+        raise LiveError(f"Cannot record the prompt because the log has permissions {mode:04o}: "
+                        f"{path} (use chmod 600 to restrict it to the owner)")
+
+
 class EventLog:
     """Append the events of one run, one complete line at a time."""
 
-    def __init__(self, path, task_id, role, provider):
+    def __init__(self, path, task_id, role, provider, private=False):
         self.path = path
         self.common = {"run_id": uuid.uuid4().hex, "task_id": task_id,
                        "role": role, "provider": provider}
         self.descriptor = os.open(
             str(path), os.O_RDWR | os.O_APPEND | os.O_CREAT | O_BINARY | O_NOFOLLOW, 0o600)
+        if private:
+            try:
+                require_private(os.fstat(self.descriptor), path)
+            except LiveError:
+                self.close()
+                raise
 
     def close(self):
         os.close(self.descriptor)
@@ -559,6 +580,30 @@ def read_stream(name, stream, chunks):
         chunks.put((name, exc))
 
 
+class PromptSender:
+    """Send the prompt to the child's stdin in another thread, so full pipes cannot deadlock."""
+
+    def __init__(self, stream, payload):
+        self.failure = None
+        self.thread = threading.Thread(target=self.send, daemon=True, args=(stream, payload))
+        self.thread.start()
+
+    def send(self, stream, payload):
+        # Close the stream only here, so that no other thread closes a descriptor in use.
+        try:
+            with stream:
+                write_all(stream.fileno(), payload)
+        except (OSError, ValueError) as exc:  # on Windows, not always a BrokenPipeError
+            self.failure = str(exc)
+
+    def finish(self):
+        """Call after the child exits. Return why sending failed, or None if it succeeded."""
+        self.thread.join(SEND_SECONDS)
+        if self.thread.is_alive():
+            return "still sending after the child process exited"
+        return self.failure
+
+
 def stop_child(child):
     """Terminate the child and reap it. Kill it if it does not respond."""
     if child.poll() is None:
@@ -573,10 +618,12 @@ def stop_child(child):
 class Session:
     """Record a started child's output until it ends. All writes happen in the caller's thread."""
 
-    def __init__(self, child, log, raw, provider, handoff, caught):
+    def __init__(self, child, log, raw, provider, handoff, caught, prompt=None):
         self.child = child
         self.log = log
         self.raw = raw
+        self.prompt = prompt  # bytes to send to the child's stdin, or None if it inherits stdin
+        self.sender = None
         self.handoff = handoff
         self.caught = caught
         self.normalizer = NORMALIZERS[provider]() if provider in NORMALIZERS else None
@@ -613,6 +660,8 @@ class Session:
         for name in self.buffers:
             threading.Thread(target=read_stream, daemon=True,
                              args=(name, getattr(self.child, name), chunks)).start()
+        if self.prompt is not None:
+            self.sender = PromptSender(self.child.stdin, self.prompt)
         opened = set(self.buffers)
         active = time.monotonic()  # last time the child was seen alive or output arrived
         deadline = None  # limit for the remaining output after an interruption
@@ -646,8 +695,11 @@ def notice(level, message):
 
 
 def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
-        verify_log, verify_handoff):
-    """Run command and return its exit code. verify_* check the paths again before writing."""
+        verify_log, verify_handoff, prompt=None):
+    """Run command and return its exit code. verify_* check the paths again before writing.
+
+    If prompt is given, record its full text before starting the child, then send it to stdin.
+    """
     command = resolve_command(command)
     with caught_signals() as caught:
         raw = None if raw_path is None else create_file(raw_path, 0o600)
@@ -657,7 +709,7 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
             verify_log()
             log_path.parent.mkdir(parents=True, exist_ok=True)
             verify_log()
-            log = EventLog(log_path, task_id, role, provider)
+            log = EventLog(log_path, task_id, role, provider, private=prompt is not None)
             started = time.monotonic()
 
             def finish(exit_code):
@@ -665,10 +717,20 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
                 log.append(make("end", exit_code=exit_code, duration_ms=elapsed))
 
             log.append(make("start"))
+            if prompt is not None:
+                try:
+                    log.append(make("prompt", text=prompt))
+                except LiveError as exc:
+                    with contextlib.suppress(LiveError):  # a short line may still fit
+                        log.append(make("error", text=f"Cannot record the prompt: {exc}",
+                                        is_error=True))
+                        finish(1)
+                    raise
             notice("INFO", f"Recording. Use devctl.py watch to view it: {log_path}")
             try:
                 child = subprocess.Popen(
-                    command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+                    command, stdin=None if prompt is None else subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
             except (OSError, ValueError) as exc:
                 reason = getattr(exc, "strerror", None) or type(exc).__name__
                 log.append(make("error", text=f"Cannot start the command: {reason}", is_error=True))
@@ -676,7 +738,8 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
                 raise LiveError(f"Cannot start the command: {command[0]} ({exc})") from exc
             keep_raw = True
             handoff = None if handoff_path is None else HandoffReader(provider)
-            session = Session(child, log, raw, provider, handoff, caught)
+            session = Session(child, log, raw, provider, handoff, caught,
+                              None if prompt is None else prompt.encode("utf-8"))
             return supervise(session, finish, handoff_path, verify_handoff)
         finally:
             if log is not None:
@@ -716,7 +779,11 @@ def supervise(session, finish, handoff_path, verify_handoff):
 
     failure = None
     published = False
-    if session.handoff is not None and child.returncode == 0:
+    unsent = None if session.sender is None else session.sender.finish()
+    if unsent is not None:
+        # Never save the report of a child that did not receive the whole prompt as a handoff.
+        failure = LiveError(f"Cannot send the prompt to the child's standard input: {unsent}")
+    elif session.handoff is not None and child.returncode == 0:
         try:
             if not complete:
                 raise LiveError("reading was cut short, so the final response is unknown")
@@ -736,7 +803,9 @@ def supervise(session, finish, handoff_path, verify_handoff):
             os.unlink(handoff_path)
         raise
     if failure is not None:
-        raise failure
+        if child.returncode == 0:
+            raise failure
+        notice("WARNING", str(failure))  # the exit code of the child's own failure comes first
     return exit_code()
 
 
@@ -752,9 +821,27 @@ ESCAPE = re.compile(
 CONTROL = re.compile(
     "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 
-COLORS = {"start": "36", "text": "32", "tool_use": "33", "tool_result": "35",
+COLORS = {"start": "36", "prompt": "34", "text": "32", "tool_use": "33", "tool_result": "35",
           "status": "90", "error": "31", "end": "36"}
-LABELS = {"tool_use": "Tool", "tool_result": "Result", "status": "Status", "error": "Error"}
+LABELS = {"prompt": "Prompt", "tool_use": "Tool", "tool_result": "Result", "status": "Status",
+          "error": "Error"}
+
+SUMMARY_LIMIT = 240  # maximum length of a one-line tool summary, including the ellipsis
+ELLIPSIS = "..."
+OMITTED = "(details omitted)"
+# One line of a Codex file_change. A change without a kind is recorded as change.
+FILE_CHANGE = re.compile(r"(?:add|delete|update|change): (.*\S.*)")
+# Claude Code tools and the input field to summarize. Other fields can hold edits, so skip them.
+CLAUDE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
+                "Bash": "command", "Glob": "pattern", "Grep": "pattern"}
+
+# What counts as a handoff report. Keep it equivalent to schemas/handoff.schema.json.
+REPORT_STRINGS = ("task_id", "matrix_version", "handoff_markdown_path", "next_action")
+REPORT_CHOICES = {"from_role": ROLES, "to_role": (*ROLES, "pm"),
+                  "status": ("completed", "needs_approval", "needs_review", "blocked")}
+REPORT_LISTS = ("changed_files", "blocking_defects", "accepted_limitations", "open_questions")
+REPORT_KEYS = {*REPORT_STRINGS, *REPORT_CHOICES, *REPORT_LISTS, "tests"}
+REPORT_COUNTS = ("passed", "failed", "skipped", "not_run")
 
 
 def sanitize(text):
@@ -778,21 +865,148 @@ def clock(timestamp):
 
 
 def read_event(line):
-    """Return the event in a log line, or None if this version cannot display it."""
-    _, event, _ = parse_line(line)
-    if (event is None or type(event.get("version")) is not int or event["version"] != VERSION
+    """Return the event in a log line, or None if it is damaged or this version cannot show it."""
+    _, event, intact = parse_line(line)
+    if (event is None or not intact
+            or type(event.get("version")) is not int or event["version"] != VERSION
             or not all(isinstance(event.get(key), str) for key in REQUIRED)
             or event["type"] not in TYPES):
         return None
     return event
 
 
+def load_object(text):
+    """Return the JSON object in text, or None if it is anything else."""
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def shorten(text, limit=SUMMARY_LIMIT):
+    text = one_line(text)
+    return text if len(text) <= limit else text[:limit - len(ELLIPSIS)] + ELLIPSIS
+
+
+def summarize_tool(event):
+    """Describe a tool call in one line. For unreadable input, show only the tool name."""
+    name, text = as_text(event.get("tool")), as_text(event.get("text"))
+    summary = ""
+    if event["provider"] == "codex":
+        if name == "command_execution":
+            # Earlier versions recorded a command that was not a string as a JSON object.
+            summary = f"Run {text}" if text.strip() and load_object(text) is None else ""
+        elif name == "tool_call":
+            called = as_text((load_object(text) or {}).get("tool"))
+            summary = f"Tool {called}" if called.strip() else ""
+        elif name == "file_change":
+            changes = [FILE_CHANGE.fullmatch(line) for line in text.split("\n")]
+            if all(changes):
+                # Shorten the path rather than the end, so that a long path never hides the count.
+                head, rest = "Change ", f" (+{len(changes) - 1} more)" if changes[1:] else ""
+                path = shorten(changes[0].group(1), SUMMARY_LIMIT - len(head) - len(rest))
+                summary = head + path + rest
+    elif event["provider"] == "claude-code" and name in CLAUDE_TOOLS:
+        values = load_object(text) or {}
+        target, place = as_text(values.get(CLAUDE_TOOLS[name])), values.get("path")
+        if target.strip():
+            summary = f'{name} "{target}"' if name == "Grep" else f"{name} {target}"
+            if name in ("Glob", "Grep") and place is not None:
+                summary = f"{summary} in {place}" if as_text(place).strip() else ""
+    if summary:
+        return shorten(summary)
+    return f"{shorten(name or 'unknown tool', SUMMARY_LIMIT - len(OMITTED) - 1)} {OMITTED}"
+
+
+def parse_report(text):
+    """Return the handoff report if it is the whole text, or None if anything does not conform.
+
+    This decides only the display. It does not affect what --handoff-out saves (HandoffReader).
+    """
+    report = load_object(text)
+    if report is None or set(report) != REPORT_KEYS:
+        return None
+    tests = report["tests"]
+    valid = (
+        all(isinstance(report[key], str) for key in REPORT_STRINGS) and report["task_id"]
+        and all(isinstance(report[key], str) and report[key] in choices
+                for key, choices in REPORT_CHOICES.items())
+        and all(isinstance(report[key], list) and all(isinstance(v, str) for v in report[key])
+                for key in REPORT_LISTS)
+        and isinstance(tests, dict) and set(tests) == {"command", *REPORT_COUNTS}
+        and isinstance(tests["command"], str)
+        # bool is a subclass of int, so compare the exact type.
+        and all(type(tests[key]) is int and tests[key] >= 0 for key in REPORT_COUNTS))
+    return report if valid else None
+
+
+def describe_report(report, task_id):
+    """Return the (label, text) of a report. Whether it was saved or approved is unknown here."""
+    def field(value, indent):
+        # Sanitize each field separately, so that a cut-off control sequence cannot hide the next.
+        return sanitize(value).replace("\n", "\n" + " " * indent)
+
+    label = f"Reply: {one_line(report['task_id'])}"
+    if report["task_id"] != task_id:
+        label += f" (note: differs from log task_id {one_line(task_id)})"
+    tests, changed = report["tests"], len(report["changed_files"])
+    lines = [f"Status       {report['status']}",
+             f"Tests        PASS {tests['passed']} / FAIL {tests['failed']} / "
+             f"SKIP {tests['skipped']} / Not run {tests['not_run']}",
+             f"Changed      {changed} {'file' if changed == 1 else 'files'}"]
+    for title, key in (("Defects      ", "blocking_defects"),
+                       ("Limitations  ", "accepted_limitations"),
+                       ("Questions    ", "open_questions")):
+        items = report[key]
+        if items or key != "accepted_limitations":
+            lines.append(title + (str(len(items)) if items else "none"))
+            lines += [f"  - {field(item, 4)}" for item in items]
+    lines.append(f"Next         {field(report['next_action'], 13)}")
+    return label, "\n" + "\n".join(lines)
+
+
+AS_IS = object()  # show every field without changes
+
+
+def condense(event, view):
+    """Decide what compact and chat show: (label, text), AS_IS, or None to hide the event."""
+    kind, provider = event["type"], event["provider"]
+    text, summary = as_text(event.get("text")), as_text(event.get("summary"))
+    stderr = event.get("stream") == "stderr"
+    if kind == "text":
+        # Part of a split text is not enough to judge, so only a complete reply can be a report.
+        whole = provider == "codex" and summary != CONTINUED and not stderr
+        report = parse_report(text) if whole else None
+        return AS_IS if report is None else describe_report(report, event["task_id"])
+    if kind == "tool_use":
+        if provider == "claude-code" and event.get("tool") == "StructuredOutput":
+            report = parse_report(text)
+            return (("Structured reply (schema mismatch)", "") if report is None
+                    else describe_report(report, event["task_id"]))
+        return (summarize_tool(event), "") if view == "compact" else None
+    if kind not in ("tool_result", "status"):
+        return AS_IS
+    if view != "compact":
+        return None
+    if kind == "tool_result":
+        return AS_IS if event.get("is_error") is True else None
+    if summary == "system: permission_denied":
+        return "Warning: (permission denied)", text
+    if not text.strip():
+        return None
+    if summary in ("thinking", "reasoning"):
+        return "Thinking:", text
+    return ("Diagnostic: (stderr)", text) if stderr else None
+
+
 class Renderer:
     """Write events for people to read."""
 
-    def __init__(self, output, color):
+    def __init__(self, output, color, view):
         self.output = output
         self.color = color
+        self.view = view
         self.open_run = None  # the run whose line is still open for more text
 
     def close_line(self):
@@ -801,17 +1015,24 @@ class Renderer:
             self.open_run = None
 
     def show(self, event):
-        # Indent the second and later lines, so that text cannot pass for a real header.
-        text = sanitize(as_text(event.get("text"))).replace("\n", "\n    ")
+        shown = AS_IS if self.view == "raw" else condense(event, self.view)
+        if shown is None:
+            return  # leave the line open, so that text continues across a hidden event
         summary = as_text(event.get("summary"))
-        is_text = event["type"] == "text"
+        is_text = event["type"] == "text" and shown is AS_IS
+        if shown is AS_IS:
+            label = self.label(event, "" if is_text and summary == CONTINUED else summary)
+            text = as_text(event.get("text"))
+        else:
+            label, text = shown
+        # Indent the second and later lines, so that text cannot pass for a real header.
+        text = sanitize(text).replace("\n", "\n    ")
         if is_text and summary == CONTINUED and self.open_run == event["run_id"]:
             self.output.write(text)
             return
         self.close_line()
         header = (f"[{clock(event['timestamp'])}] "
                   f"[{one_line(event['role'])} / {one_line(event['provider'])}]")
-        label = self.label(event, "" if is_text and summary == CONTINUED else summary)
         if self.color:
             failed = event.get("is_error") is True or (
                 event["type"] == "end" and event.get("exit_code") != 0)
@@ -830,11 +1051,12 @@ class Renderer:
         if kind == "end":
             code, elapsed = event.get("exit_code"), event.get("duration_ms")
             code = code if type(code) is int else "unknown"
+            name = "End:" if code in (0, "unknown") else "End: (failed)"
             took = ""
             if type(elapsed) is int and elapsed >= 0:
                 tenths = (elapsed + 50) // 100  # huge integers cannot be converted to float
                 took = f", {tenths // 10}.{tenths % 10}s"
-            return f"End: {one_line(event['task_id'])} (exit code {code}{took})"
+            return f"{name} {one_line(event['task_id'])} (exit code {code}{took})"
         name = LABELS.get(kind, "")
         details = []
         if kind == "tool_result" and event.get("is_error") is True:
@@ -878,10 +1100,10 @@ class Tail:
                 yield line
 
 
-def watch(log_path, *, verify_log, from_start, once, interval, color):
+def watch(log_path, *, verify_log, view, from_start, once, interval, color):
     """Show the log. Unless once is set, follow it until interrupted."""
     tail = Tail(log_path)
-    renderer = Renderer(sys.stdout, color)
+    renderer = Renderer(sys.stdout, color, view)
     verify_log()
     if not (once or from_start):
         for _ in tail.lines():

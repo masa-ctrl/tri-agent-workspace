@@ -153,7 +153,7 @@ class EnglishCLI(live.LiveCase):
         ]
         live.write(self.log, live.jsonl(*events) + b"{broken\n")
         before = v2.snapshot(self.root)
-        proc = self.invoke("watch", "--once", "--from-start", "--no-color")
+        proc = self.invoke("watch", "--once", "--from-start", "--no-color", "--view", "raw")
         self.assertEqual(v2.snapshot(self.root), before)
         self.english(proc.stdout, proc.stderr)
         self.assertNotIn("\x1b", proc.stdout)

@@ -219,7 +219,15 @@ First, start watching in a separate terminal. `run` does not forward the child's
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py watch .
 ```
 
-The log is appended to `.local/live/stream.jsonl` in the project.
+Choose the view with `--view`. `compact` (default) shows the conversation and a one-line summary of each tool call, `chat` shows only the conversation, and `raw` shows every event.
+The log is appended to `.local/live/stream.jsonl` in the project. The view never changes what is in the log.
+
+Choose how to pass the prompt by whether it should be recorded.
+
+- **Recorded**: Pass it with `--prompt-file`. The full text is recorded in the log, so `watch` can show the request next to the replies. Do not use it for a file that contains secrets such as credentials. `run` does not start if other users can access an existing log, so restrict the log with `chmod 600`.
+- **Not recorded**: Omit `--prompt-file` and add `< <task file>` to the end of the command, to pass the prompt through standard input. `run` does not record this prompt.
+
+The examples below record the prompt.
 
 ### Example: Run Claude Code with live monitoring
 
@@ -230,14 +238,14 @@ In **Stage 1** (read-only), use `--raw-out` so that you can read the proposal.
 ```bash
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --prompt-file .local/tasks/IMPL-001-design.md \
   --raw-out .local/handoff/IMPL-001-design.jsonl \
   -- claude -p \
   --output-format stream-json --verbose --include-partial-messages \
   --permission-mode dontAsk \
   --tools "Read,Glob,Grep,Bash" \
   --allowedTools "Read" "Glob" "Grep" "Bash(git status *)" "Bash(git diff *)" "Bash(git log *)" \
-  --strict-mcp-config \
-  < .local/tasks/IMPL-001-design.md
+  --strict-mcp-config
 ```
 
 The raw output is JSONL with one event per line. Show the proposal and the session ID for Stage 2 from the last `result` event.
@@ -260,6 +268,7 @@ In **Stage 2** (execution after approval), add `--handoff-out`. `run` extracts a
 ```bash
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --prompt-file .local/tasks/IMPL-001-approved.md \
   --handoff-out .local/handoff/IMPL-001-result.json \
   -- claude -p \
   --output-format stream-json --verbose --include-partial-messages \
@@ -270,8 +279,7 @@ python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --disallowedTools "Edit(tests/**)" "Edit(docs/specifications/**)" "Bash(git commit *)" "Bash(git push *)" \
   --strict-mcp-config \
   --max-budget-usd 5 \
-  --json-schema "$(cat "$SCHEMA")" \
-  < .local/tasks/IMPL-001-approved.md
+  --json-schema "$(cat "$SCHEMA")"
 ```
 
 ### Example: Run Codex with live monitoring
@@ -281,13 +289,14 @@ Add `--json` to `codex exec`, and use `--handoff-out` instead of `-o`.
 ```bash
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role qa-spec-controller --provider codex --task-id QA-002 \
+  --prompt-file .local/tasks/QA-002-approved.md \
   --handoff-out .local/handoff/QA-002-result.json \
   -- codex -a never exec --json \
   -C "$PWD" \
   --sandbox workspace-write \
   --ephemeral \
   --output-schema "$SCHEMA" \
-  - < .local/tasks/QA-002-approved.md
+  -
 ```
 
 For a Failure Matrix proposal or an independent review, change it to `--sandbox read-only`. A proposal is prose, so use `--raw-out` instead of `--handoff-out`.
@@ -303,7 +312,8 @@ For a Failure Matrix proposal or an independent review, change it to `--sandbox 
 - `--raw-out` and `--handoff-out` create new files only and never overwrite an existing report. For rework, use an ID with a suffix.
 - `run` returns the child's exit code as is. Even if the child exits with `0`, `run` returns `1` and saves no report if it cannot extract the final report. Treat the handoff as missing.
 - `run` only verifies that the report is a JSON object. Do not skip the inspection of the deliverables.
-- The log and the raw output from `--raw-out` can contain sensitive information. Do not share them or add them to Git.
+- A formatted reply in `watch` does not mean that the report was saved or approved. Check the exit code of `run` and the `--handoff-out` file.
+- The log and the raw output from `--raw-out` can contain sensitive information. Secrets inside a command are not masked either. Do not share them or add them to Git.
 - `--handoff-out` is not available for `antigravity`.
 
 ## Safety principles

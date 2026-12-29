@@ -112,7 +112,13 @@ When the Tech Lead invokes other agents non-interactively via CLI, you can strea
 python3 .devconfig/devctl.py watch my-oss/demo-app
 ```
 
-Running `claude -p --output-format stream-json` or `codex exec --json` through `devctl.py run` normalizes events into `.local/live/stream.jsonl` (ignored by Git) while preserving `--handoff-out` extraction. See [.devconfig/README.md](.devconfig/README.md) and the `orchestrate-agents` skill for exact commands.
+Choose how much to show with `--view`:
+
+- `compact` (default): the conversation, plus one line per tool call
+- `chat`: the conversation and errors only
+- `raw`: every event in full
+
+Running `claude -p --output-format stream-json` or `codex exec --json` through `devctl.py run` normalizes events into `.local/live/stream.jsonl` (ignored by Git) while preserving `--handoff-out` extraction. Add `--prompt-file <path>` to send the agent its prompt and record the full text, so the request appears next to the replies. Keep secrets out of that file. Prompts passed through standard input are not recorded. See [.devconfig/README.md](.devconfig/README.md) and the `orchestrate-agents` skill for exact commands.
 
 ### What is in the repository
 
@@ -315,7 +321,13 @@ Tech Lead が他のエージェントを CLI で非対話実行する際、エ�
 python3 .devconfig/devctl.py watch my-oss/demo-app
 ```
 
-`devctl.py run` 経由で `claude -p --output-format stream-json` や `codex exec --json` を起動すると、Git 管理外の `.local/live/stream.jsonl` へイベントがリアルタイム追記され、`--handoff-out` による引き継ぎ JSON 抽出もそのまま機能する。詳しい手順は [.devconfig/README.md](.devconfig/README.md) と `orchestrate-agents` スキルを参照。
+表示する量は `--view` で選ぶ。
+
+- `compact`（既定）: 会話と、ツール実行の1行要約
+- `chat`: 会話とエラーだけ
+- `raw`: 全イベントの全文
+
+`devctl.py run` 経由で `claude -p --output-format stream-json` や `codex exec --json` を起動すると、Git 管理外の `.local/live/stream.jsonl` へイベントがリアルタイム追記され、`--handoff-out` による引き継ぎ JSON 抽出もそのまま機能する。`--prompt-file <path>` を付けると、依頼文をエージェントに送って全文を記録し、依頼と返答を並べて読める。このファイルに機密情報を書かない。標準入力で渡した依頼文は記録されない。詳しい手順は [.devconfig/README.md](.devconfig/README.md) と `orchestrate-agents` スキルを参照。
 
 ### リポジトリの構成
 

@@ -39,12 +39,12 @@
     },
     "type": {
       "type": "string",
-      "enum": ["start", "text", "tool_use", "tool_result", "status", "error", "end"],
-      "description": "Type of the event. Each run begins with start and finishes with end"
+      "enum": ["start", "prompt", "text", "tool_use", "tool_result", "status", "error", "end"],
+      "description": "Type of the event. Each run begins with start and finishes with end. Only runs with --prompt-file have a prompt, recorded once right after start"
     },
     "text": {
       "type": "string",
-      "description": "Message text, tool input or result, or error details"
+      "description": "Full prompt, message text, tool input or result, or error details"
     },
     "tool": {
       "type": "string",
@@ -73,7 +73,18 @@
       "description": "Duration in milliseconds"
     }
   },
-  "if": { "properties": { "type": { "const": "end" } } },
-  "then": { "required": ["exit_code", "duration_ms"] },
-  "else": { "properties": { "exit_code": false, "duration_ms": false } }
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "end" } } },
+      "then": { "required": ["exit_code", "duration_ms"] },
+      "else": { "properties": { "exit_code": false, "duration_ms": false } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "prompt" } } },
+      "then": {
+        "required": ["text"],
+        "properties": { "stream": false, "tool": false, "summary": false, "is_error": false }
+      }
+    }
+  ]
 }

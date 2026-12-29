@@ -804,7 +804,7 @@ sys.addaudithook(observe)
                               event("正常終了")))  # i18n fixture
         for tty, flags in ((False, []), (True, []), (True, ["--no-color"])):
             setup = f"sys.stdout.isatty = lambda: {tty}"
-            proc = self.invoke("watch", "--root", self.root, "--once", *flags, setup=setup)
+            proc = self.invoke("watch", "--root", self.root, "--once", "--view", "raw", *flags, setup=setup)
             out = proc.stdout + proc.stderr
             self.assertIn("本文", proc.stdout)  # i18n fixture
             self.assertIn("正常終了", proc.stdout)  # i18n fixture
@@ -844,7 +844,7 @@ sys.addaudithook(observe)
         self.assertTrue(text in contents(rows, "text"), "Missing assistant text")
         self.assertTrue(reply in contents(rows, "tool_result"), "Missing tool result")
         self.assertEqual(json.loads(self.out.read_text(encoding="utf-8")), obj)
-        out = self.once()
+        out = self.once("--view", "raw")
         self.assertIn("assistant-begin", out)
         self.assertIn("tool-begin", out)
 
@@ -974,7 +974,7 @@ time.sleep = stop
                 labels = ["row-one", "row-two", "row-three"]
                 write(self.log, jsonl(*(event(label, type="status") for label in labels)))
                 proc = self.invoke("watch", "--root", self.root, "--from-start", "--no-color",
-                                   setup=probe, expected=130)
+                                   "--view", "raw", setup=probe, expected=130)
                 output, boundary, _ = proc.stdout.partition("\x01")
                 self.assertTrue(boundary)
                 batches = [part for part in output.split("\0")[:-1] if part.strip()]

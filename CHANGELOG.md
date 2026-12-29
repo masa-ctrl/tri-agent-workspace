@@ -4,6 +4,22 @@
 
 ## English
 
+### v2.6.0 (2026-12-30)
+
+This release makes `watch` read like a conversation, and lets you record the prompt next to the replies.
+
+- Added `watch --view {compact,chat,raw}`. `compact` shows the conversation, one line per tool call, failures and diagnostics. `chat` shows only the conversation and errors. `raw` shows every event
+- **`watch` now uses `compact` by default.** To see every event as in v2.5, use `--view raw`. The log itself still keeps every event
+- `compact` and `chat` show a handoff report as a readable summary. This does not mean that the report was saved or approved
+- Added `run --prompt-file <path>`. It sends a UTF-8 file of up to 1 MiB to the command's stdin and records the full text as a `prompt` event. Do not put secrets in this file. Without the option, stdin is inherited and not recorded, as before
+- `--prompt-file` rejects links, files outside the workspace and files that overlap the log or an output. It also requires that only the owner can access an existing log (`chmod 600`)
+- A failed run now ends with `End: (failed)`. `watch` skips log lines that are not valid UTF-8, with a warning
+- `live-stream.schema.json` stays at `version: 1` and gains the `prompt` type. Existing logs remain readable
+- Updated the guides and the `orchestrate-agents` skill with `--view` and `--prompt-file`
+- Added the `v2.6-FM-2` Failure Matrix (`FM-182`–`FM-233`) and 51 contract tests (229 total tests across the suite)
+
+If your shared skills are placed as copies, run `bootstrap` and `sync-skills` again.
+
 ### v2.5.0 (2026-12-29)
 
 This release makes the framework English-native.
@@ -62,6 +78,22 @@ The first public version. Earlier versions were used privately.
 ---
 
 ## 日本語
+
+### v2.6.0（2026-12-30）
+
+このリリースで、`watch` の表示を会話として読める形にし、依頼文も返答と並べて記録できるようにした。
+
+- `watch --view {compact,chat,raw}` を追加した。`compact` は会話、ツール実行の1行要約、失敗、診断を表示する。`chat` は会話とエラーだけ、`raw` は全イベントを表示する
+- **`watch` の既定の表示を `compact` に変えた。** v2.5 と同じく全イベントを見るには `--view raw` を使う。ログには、これまでどおり全イベントが残る
+- `compact` と `chat` は、引き継ぎ報告を読みやすく整形する。整形された表示は、報告の保存や承認が済んだことを意味しない
+- `run --prompt-file <path>` を追加した。1 MiB 以下の UTF-8 ファイルを子の標準入力に送り、全文を `prompt` イベントとして記録する。このファイルに機密情報を書かない。省略時は、これまでどおり標準入力を引き継ぎ、記録しない
+- `--prompt-file` は、リンク、ワークスペース外のファイル、ログや出力先と重なるファイルを拒否する。既存のログには、所有者だけがアクセスできる権限（`chmod 600`）を求める
+- 失敗した run の終了を `End: (failed)` と表示する。`watch` は、UTF-8 として不正なログの行を警告して読み飛ばす
+- `live-stream.schema.json` は `version: 1` のまま、種別 `prompt` を加えた。既存のログもそのまま読める
+- ガイドと `orchestrate-agents` スキルに、`--view` と `--prompt-file` の使い方を加えた
+- `v2.6-FM-2` Failure Matrix（`FM-182`〜`FM-233`）と 51 件の契約テストを追加した（全体で計 229 件）
+
+共有スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
 ### v2.5.0（2026-12-29）
 
