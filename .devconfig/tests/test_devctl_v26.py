@@ -989,7 +989,8 @@ sys.stdout.flush = mark
         for mode in ("compact", "chat"):
             out = self.view(mode)
             self.check_report(out)
-            self.assertRegex(out, r"(?m)^\[[^]]+\] \[implementer / codex\] .*follow-up$")
+            self.assertRegex(out.replace("\r\n", "\n"),
+                             r"(?m)^\[[^]]+\] \[implementer / codex\] .*follow-up$")
             self.assertEqual(out.count("follow-up"), 1)
         self.assertIn(report + "follow-up", self.view("raw"))
 
