@@ -465,12 +465,23 @@ class EventLog:
                        "role": role, "provider": provider}
         self.descriptor = os.open(
             str(path), os.O_RDWR | os.O_APPEND | os.O_CREAT | O_BINARY | O_NOFOLLOW, 0o600)
-        if noun is not None:
-            try:
-                require_private(os.fstat(self.descriptor), path, noun)
-            except LiveError:
-                self.close()
-                raise
+        try:
+            opened = os.fstat(self.descriptor)
+            if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
+                raise LiveError(f"Cannot open the log as a regular file: {path}")
+            if O_NOFOLLOW == 0:
+                # Windows lacks O_NOFOLLOW; verify the path is not a symlink before writing.
+                entry = os.lstat(path)
+                if stat.S_ISLNK(entry.st_mode) or not os.path.samestat(opened, entry):
+                    raise LiveError(f"Cannot open a symbolic link as the log: {path}")
+            if noun is not None:
+                require_private(opened, path, noun)
+        except OSError as exc:
+            self.close()
+            raise LiveError(f"Cannot verify the opened log: {path} ({exc})") from exc
+        except BaseException:
+            self.close()
+            raise
 
     def close(self):
         os.close(self.descriptor)
