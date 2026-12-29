@@ -1,4 +1,4 @@
-# .devconfig: rules, templates and the management CLI (v2.6)
+# .devconfig: rules, templates and the management CLI (v2.7)
 
 [English](#english) | [日本語](#日本語)
 
@@ -34,6 +34,7 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app        # check a project
 | `team show <project_path> [--assign ROLE=PROVIDER] [--json]` | Show who fills each seat, including personal overrides |
 | `doctor [<project_path>] [--json]` | Check one project, or the whole workspace if no path is given |
 | `run [options] -- <command> [args...]` | Run an agent CLI and record its progress. See [Live runs](#live-runs) |
+| `post [options]` | Add a decision, finding or plan to the same log. See [Posting decisions and findings](#posting-decisions-and-findings) |
 | `watch [<project_path>] [options]` | Show the recorded progress in another terminal |
 
 All commands accept `--root <path>`. Exit codes are `0` for success, `1` for an error, and `1` or `2` for invalid arguments. `run` returns the exit code of the command it ran.
@@ -164,6 +165,7 @@ python3 .devconfig/devctl.py watch my-oss/demo-app
 # Terminal 2: run Claude Code
 python3 .devconfig/devctl.py run --project my-oss/demo-app \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --from-role tech-lead --from-provider antigravity \
   --prompt-file my-oss/demo-app/.local/tasks/IMPL-001-design.md \
   --raw-out my-oss/demo-app/.local/handoff/IMPL-001-raw.jsonl \
   -- claude -p --output-format stream-json --verbose --include-partial-messages
@@ -182,6 +184,7 @@ The log is `.local/live/stream.jsonl` in the project, or in `<WORKSPACE_ROOT>` w
 |---|---|
 | `--role`, `--provider`, `--task-id` | Required. Who is working on what |
 | `--prompt-file <path>` | Send this file to the command and record its full text. It must be UTF-8 text of 1 MiB or less, and not blank |
+| `--from-role <role>`, `--from-provider <provider>` | Optional. Record who sent the prompt. Use both together, and only with `--prompt-file` |
 | `--handoff-out <path>` | Save only the final report, extracted as one JSON object: `structured_output` for Claude Code, the last `agent_message` for Codex. If it cannot be extracted, nothing is saved and `run` exits with `1`. Not available for `antigravity` |
 | `--raw-out <path>` | Save the raw output (stdout) exactly as received |
 
@@ -195,8 +198,8 @@ The log is `.local/live/stream.jsonl` in the project, or in `<WORKSPACE_ROOT>` w
 
 | `--view` | What it shows |
 |---|---|
-| `compact` (default) | Prompts, replies, published reasoning, one line per tool call, failed tool results, and diagnostics |
-| `chat` | Prompts, replies and errors only |
+| `compact` (default) | Prompts, replies, posts, published reasoning, one line per tool call, failed tool results, and diagnostics |
+| `chat` | Prompts, replies, posts and errors only |
 | `raw` | Every event in the log, including tool inputs and results in full |
 
 - The view changes only the display. The log always keeps every event, so you can replay it in another view with `--once --view raw`. All views show errors and failed exits.
@@ -209,6 +212,24 @@ The log is `.local/live/stream.jsonl` in the project, or in `<WORKSPACE_ROOT>` w
 - `run` does not grant permissions or replace approval. Pass the same permission options to the CLI as you would without it.
 - If a signal ends the command, the exit code is 128 plus the signal number. Ctrl+C stops the command and returns `130`.
 - On Windows, `cmd.exe` interprets the arguments of `.cmd` and `.bat` files. `run` rejects arguments that would be altered, such as those containing `%` or line breaks. Use the `.exe` version of the CLI, or pass the text through standard input.
+
+#### Posting decisions and findings
+
+`post` records what was said outside a CLI run, such as a decision, a review finding or a plan. `watch` then shows it between the prompts and replies.
+
+```bash
+python3 .devconfig/devctl.py post --project my-oss/demo-app \
+  --role tech-lead --provider antigravity --task-id IMPL-001 \
+  --to-role implementer --to-provider claude-code \
+  --text "Design reviewed. See the approval file for the conditions."
+```
+
+- Pass the message with either `--text` or `--text-file`. Use `--text-file` for long messages and for messages that start with `-`. Text given to `--text` can remain in the shell history and the process list.
+- `--role` and `--provider` name the speaker. `--to-role` and `--to-provider` name the recipient and go together. Leave both out for a message to the PM or to everyone.
+- `post` records the full text in the log. Never put secrets such as credentials in it.
+- `post` writes to `.local/live/stream.jsonl` in the project given with `--project`, or in `<WORKSPACE_ROOT>` without it. The file rules and the `chmod 600` rule for `--prompt-file` also apply here.
+- The speaker of a `post` is self-reported and is not verified. A post never replaces approval. The formal approval is `.local/tasks/<TASK_ID>-approved.md`.
+- A `watch` started before the update to v2.7 skips posts, so restart it.
 
 ### How skills are placed
 
@@ -513,6 +534,7 @@ python3 .devconfig/devctl.py new-project my-oss/task-app \
 | `team show <project_path> [--assign ROLE=PROVIDER] [--json]` | 個人設定も反映した3席の担当を表示する |
 | `doctor [<project_path>] [--json]` | プロジェクト、または省略時はワークスペース全体を検査する |
 | `run [オプション] -- <command> [args...]` | エージェントの CLI を実行し、進行状況を記録する（[ライブ監視](#ライブ監視)） |
+| `post [オプション]` | 判断、所見、方針を同じログに投稿する（[判断や所見の投稿](#判断や所見の投稿)） |
 | `watch [<project_path>] [オプション]` | 記録された進行状況を、別の端末で表示する |
 
 終了コードは、成功が `0`、エラーが `1`、引数の誤りが `1` または `2` である。`run` は、実行したコマンドの終了コードをそのまま返す。
@@ -535,6 +557,7 @@ python3 .devconfig/devctl.py watch my-oss/demo-app
 # 端末2: Claude Code を実行する
 python3 .devconfig/devctl.py run --project my-oss/demo-app \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --from-role tech-lead --from-provider antigravity \
   --prompt-file my-oss/demo-app/.local/tasks/IMPL-001-design.md \
   --raw-out my-oss/demo-app/.local/handoff/IMPL-001-raw.jsonl \
   -- claude -p --output-format stream-json --verbose --include-partial-messages
@@ -553,6 +576,7 @@ Codex では `--provider codex` を指定し、`--` の後に `codex exec --json
 |---|---|
 | `--role`、`--provider`、`--task-id` | 必須。誰が、どのサービスで、何の作業をするか |
 | `--prompt-file <path>` | ファイルの内容を子に渡し、全文を記録する。1 MiB 以下の UTF-8 テキストに限り、空のファイルは使えない |
+| `--from-role <role>`、`--from-provider <provider>` | 任意。依頼の送信元を記録する。必ず両方を、`--prompt-file` と一緒に指定する |
 | `--handoff-out <path>` | 最終報告の JSON object だけを抽出して保存する。Claude Code では `structured_output`、Codex では最後の `agent_message` を使う。抽出できなければ何も保存せず、終了コード `1` を返す。`antigravity` では使えない |
 | `--raw-out <path>` | 子の標準出力を、加工せずそのまま保存する |
 
@@ -566,8 +590,8 @@ Codex では `--provider codex` を指定し、`--` の後に `codex exec --json
 
 | `--view` | 表示する内容 |
 |---|---|
-| `compact`（既定） | 依頼、発言、公開された思考、ツール実行の1行要約、失敗したツールの結果、診断 |
-| `chat` | 依頼、発言、エラーだけ |
+| `compact`（既定） | 依頼、発言、投稿、公開された思考、ツール実行の1行要約、失敗したツールの結果、診断 |
+| `chat` | 依頼、発言、投稿、エラーだけ |
 | `raw` | ログの全イベント。ツールの入力と結果も全文を表示する |
 
 - 表示モードで変わるのは表示だけである。ログには常に全イベントが残るので、`--once --view raw` などで後から別のモードで読み直せる。エラーと異常終了は、どのモードでも表示する。
@@ -580,6 +604,24 @@ Codex では `--provider codex` を指定し、`--` の後に `codex exec --json
 - `run` は権限を与えず、承認の代わりにもならない。CLI には、`run` を使わない場合と同じ権限の指定を渡す。
 - コマンドがシグナルで終了すると、終了コードは「128＋シグナル番号」になる。Ctrl+C ではコマンドを停止し、`130` を返す。
 - Windows では、`.cmd` と `.bat` の引数を `cmd.exe` が解釈する。`%` や改行など、内容が変わってしまう引数は `run` がエラーにする。`.exe` 版の CLI を使うか、標準入力で渡す。
+
+#### 判断や所見の投稿
+
+`post` は、CLI の外で行った判断、レビューの所見、方針を記録する。`watch` では、依頼や返答と並べて表示される。
+
+```bash
+python3 .devconfig/devctl.py post --project my-oss/demo-app \
+  --role tech-lead --provider antigravity --task-id IMPL-001 \
+  --to-role implementer --to-provider claude-code \
+  --text "設計を確認した。条件は承認ファイルを参照"
+```
+
+- 本文は `--text` か `--text-file` のどちらかで渡す。長文や `-` で始まる本文には `--text-file` を使う。`--text` の内容は、シェルの履歴やプロセス一覧に残ることがある。
+- `--role` と `--provider` は発言者を表す。宛先は `--to-role` と `--to-provider` の両方で指定し、PM や全員に宛てる場合は省略する。
+- `post` は本文の全文をログに記録する。認証情報などの機密情報を書かない。
+- `post` の記録先は、`--project` で指定したプロジェクトの `.local/live/stream.jsonl` である。省略時は `<WORKSPACE_ROOT>` のログを使う。使えるファイルの条件と `chmod 600` の制限は、`--prompt-file` と同じである。
+- `post` の発言者は自己申告で、本人かどうかは確認されない。投稿は承認の代わりにならない。正式な承認は `.local/tasks/<TASK_ID>-approved.md` による。
+- v2.7 への更新前に起動した `watch` は投稿を読み飛ばすため、起動し直す。
 
 #### スキルの配置方式
 

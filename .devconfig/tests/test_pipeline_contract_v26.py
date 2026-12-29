@@ -16,7 +16,7 @@ class PromptSchema(PromptCase):
         schema = json.loads(SCHEMA.read_bytes())
         common = {"version", "timestamp", "run_id", "task_id", "role", "provider", "type"}
         self.assertEqual(set(schema["required"]), common)
-        self.assertEqual(set(schema["properties"]["type"]["enum"]), {*live.TYPES, "prompt"})
+        self.assertEqual(set(schema["properties"]["type"]["enum"]), {*live.TYPES, "prompt", "message"})
         self.assertIs(schema["additionalProperties"], False)
         sample = live.event("request", type="prompt")
         self.assertTrue(accepts(schema, sample))

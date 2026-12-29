@@ -8,6 +8,7 @@ Subcommands:
     team show     Show who fills the three seats of a project, including personal overrides
     doctor        Check the health of a project or the workspace
     run           Run an agent CLI and record its progress in the event log
+    post          Post a decision or finding made outside a CLI run to the event log
     watch         Show the event log in another terminal (read-only)
 
 Design:
@@ -44,8 +45,8 @@ LEGACY_CODEX_SKILLS = Path(".codex", "skills")
 MANIFEST = Path(".local", "synced-skills.json")
 BACKUPS = Path(".local", "backups")
 LIVE_LOG = Path(".local", "live", "stream.jsonl")
-PROMPT_LIMIT = 1 << 20
-PROMPT_TOO_LARGE = f"larger than the limit of 1 MiB ({PROMPT_LIMIT:,} bytes)"
+TEXT_LIMIT = 1 << 20  # UTF-8 bytes of a prompt or a post
+TEXT_TOO_LARGE = f"larger than the limit of 1 MiB ({TEXT_LIMIT:,} bytes)"
 UNTRACKED_PATHS = (".agents/skills", ".claude/skills", ".codex/skills", ".local")
 ROLE_DOCUMENTS = {role: (team.ROLES_DIR / f"{role}.md").as_posix() for role in team.ROLES}
 # Files that Git must always track. Without them, a clone lacks the seats and the rules.
@@ -322,14 +323,13 @@ def resolve_new_file(root, value, option):
     raise DevctlError(f"{option}: already exists and will not be overwritten: {value}")
 
 
-def resolve_prompt_file(root, value):
-    """Resolve the prompt file relative to the current directory, without opening it yet.
+def resolve_text_file(root, value, option):
+    """Resolve a text file relative to the current directory, without opening it yet.
 
     Return (path, lstat at the time of the check). Like resolve_new_file, walk the path from the
     beginning, so that elements canceled by `..` are caught too. Of the links outside the root,
     follow only aliases of the root itself or its ancestors (such as /tmp on macOS).
     """
-    option = "--prompt-file"
     if not value.strip():
         raise DevctlError(f"The {option} path is empty")
     # Path silently drops a trailing `/` or `/.`, so check before converting.
@@ -370,18 +370,41 @@ def resolve_prompt_file(root, value):
             raise DevctlError(f"{option}: not a regular file: {value}")
         if status.st_nlink > 1:
             raise DevctlError(f"{option}: hard-linked files are not allowed: {value}")
-        if status.st_size > PROMPT_LIMIT:
-            raise DevctlError(f"{option}: {PROMPT_TOO_LARGE}: {value}")
+        if status.st_size > TEXT_LIMIT:
+            raise DevctlError(f"{option}: {TEXT_TOO_LARGE}: {value}")
         return path, status
     raise DevctlError(f"{option}: not a regular file: {value}")
 
 
-def read_prompt(path, checked):
-    """Read the checked prompt file once and return its text. Errors never include the content.
+def decode_text(data, option, noun, source=""):
+    """Decode strict UTF-8, so that the bytes stay recoverable. Errors never include the content.
 
-    Only what is read here is recorded and sent. Strict UTF-8 decoding keeps the bytes recoverable.
+    noun names the content (such as prompt), and source is the file location to add to errors.
     """
-    option = "--prompt-file"
+    if b"\0" in data:
+        raise DevctlError(f"{option}: not text, because it contains a NUL character{source}")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:  # do not chain it, because it contains bytes of the content
+        raise DevctlError(f"{option}: not valid UTF-8 text{source}") from None
+    if not text.replace("\ufeff", "").strip():  # a BOM alone is not content either
+        raise DevctlError(f"{option}: the {noun} is empty{source}")
+    return text
+
+
+def check_text_argument(text, option, noun):
+    """Check text given as an argument under the same conditions as a file."""
+    try:
+        data = text.encode("utf-8")
+    except UnicodeEncodeError:  # invalid bytes arrive as lone surrogates
+        raise DevctlError(f"{option}: contains characters that UTF-8 cannot encode") from None
+    if len(data) > TEXT_LIMIT:
+        raise DevctlError(f"{option}: {TEXT_TOO_LARGE}")
+    return decode_text(data, option, noun)
+
+
+def read_text_file(path, checked, option, noun):
+    """Read the checked file once and return its text. Only what is read here is used."""
     # Neither block nor follow a link, even if the file was replaced by a FIFO or a link.
     flags = os.O_RDONLY
     for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
@@ -394,8 +417,8 @@ def read_prompt(path, checked):
             if (not os.path.samestat(before, checked) or not stat.S_ISREG(before.st_mode)
                     or before.st_nlink > 1):
                 raise DevctlError(f"{option}: the file was replaced during the checks: {path}")
-            while len(data) <= PROMPT_LIMIT:
-                chunk = os.read(descriptor, PROMPT_LIMIT + 1 - len(data))
+            while len(data) <= TEXT_LIMIT:
+                chunk = os.read(descriptor, TEXT_LIMIT + 1 - len(data))
                 if not chunk:
                     break
                 data += chunk
@@ -404,21 +427,13 @@ def read_prompt(path, checked):
             os.close(descriptor)
     except OSError as exc:
         raise DevctlError(f"Cannot read the {option} file: {path} ({exc})") from exc
-    if len(data) > PROMPT_LIMIT:
-        raise DevctlError(f"{option}: {PROMPT_TOO_LARGE}: {path}")
+    if len(data) > TEXT_LIMIT:
+        raise DevctlError(f"{option}: {TEXT_TOO_LARGE}: {path}")
     if (len(data), before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
         raise DevctlError(f"{option}: the file was changed while it was being read: {path}")
     if after.st_nlink != 1:
         raise DevctlError(f"{option}: the link count changed while the file was being read: {path}")
-    if b"\0" in data:
-        raise DevctlError(f"{option}: not text, because it contains a NUL character: {path}")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:  # do not chain it, because it contains bytes of the content
-        raise DevctlError(f"{option}: not valid UTF-8 text: {path}") from None
-    if not text.replace("\ufeff", "").strip():  # a BOM alone is not a prompt either
-        raise DevctlError(f"{option}: the prompt is empty: {path}")
-    return text
+    return decode_text(data, option, noun, f": {path}")
 
 
 def require_live_log(base):
@@ -1084,7 +1099,7 @@ def command_team_show(args):
     return 0
 
 
-# --- run / watch -------------------------------------------------------------
+# --- run / post / watch ------------------------------------------------------
 
 
 def split_child_command(argv):
@@ -1116,6 +1131,29 @@ def live_base(root, project_path):
     return base
 
 
+def require_private_log(log, noun):
+    """Check, before opening an existing log, that its permissions allow recording full text."""
+    if os.path.lexists(log):
+        live.require_private(os.lstat(log), log, noun)
+
+
+def require_peer(side, role, provider, own, own_label):
+    """Check the other party (from: sender, to: recipient) and return the fields to record.
+
+    Return an empty dict if it is not given.
+    """
+    options = (f"--{side}-role", f"--{side}-provider")
+    given = (role, provider)
+    if given == (None, None):
+        return {}
+    if None in given:
+        missing = given.index(None)
+        raise DevctlError(f"{options[1 - missing]} also requires {options[missing]}")
+    if given == own:
+        raise DevctlError(f"{' and '.join(options)} name the same seat as the {own_label}")
+    return {f"{side}_role": role, f"{side}_provider": provider}
+
+
 def command_run(args):
     root = resolve_root(args.root)
     if not args.child or not args.child[0]:
@@ -1125,25 +1163,52 @@ def command_run(args):
     if args.handoff_out is not None and args.provider not in live.HANDOFFS:
         raise DevctlError(f"--handoff-out does not support {args.provider} "
                           f"(supported: {', '.join(live.HANDOFFS)})")
+    if args.prompt_file is None and (args.from_role, args.from_provider) != (None, None):
+        raise DevctlError("--from-role and --from-provider can only be used with --prompt-file")
+    source = require_peer("from", args.from_role, args.from_provider,
+                          (args.role, args.provider), "recipient of the prompt")
     base = live_base(root, args.project)
     log = base / LIVE_LOG
     paths = {}
     if args.prompt_file is not None:
-        paths["--prompt-file"], checked = resolve_prompt_file(root, args.prompt_file)
-        if os.path.lexists(log):
-            live.require_private(os.lstat(log), log)
+        paths["--prompt-file"], checked = resolve_text_file(
+            root, args.prompt_file, "--prompt-file")
+        require_private_log(log, live.PROMPT_NOUN)
     for option, value in (("--raw-out", args.raw_out), ("--handoff-out", args.handoff_out)):
         if value is not None:
             paths[option] = resolve_new_file(root, value, option)
     require_distinct_paths([("the event log", log), *paths.items()])
-    prompt = None if args.prompt_file is None else read_prompt(paths["--prompt-file"], checked)
+    prompt = None if args.prompt_file is None else read_text_file(
+        paths["--prompt-file"], checked, "--prompt-file", live.PROMPT_NOUN)
     handoff = paths.get("--handoff-out")
     return live.run(
         args.child, task_id=args.task_id, role=args.role, provider=args.provider, prompt=prompt,
-        log_path=log, raw_path=paths.get("--raw-out"), handoff_path=handoff,
+        source=source, log_path=log, raw_path=paths.get("--raw-out"), handoff_path=handoff,
         verify_log=lambda: require_live_log(base),
         # Check again just before saving, in case the path was replaced during the run.
         verify_handoff=lambda: resolve_new_file(root, str(handoff), "--handoff-out"))
+
+
+def command_post(args):
+    root = resolve_root(args.root)
+    if not args.task_id.strip():
+        raise DevctlError("--task-id is empty")
+    target = require_peer("to", args.to_role, args.to_provider,
+                          (args.role, args.provider), "speaker")
+    if args.text is not None:
+        text = check_text_argument(args.text, "--text", live.POST_NOUN)
+    base = live_base(root, args.project)
+    log = base / LIVE_LOG
+    if args.text_file is not None:
+        path, checked = resolve_text_file(root, args.text_file, "--text-file")
+        require_distinct_paths([("the event log", log), ("--text-file", path)])
+    require_private_log(log, live.POST_NOUN)
+    if args.text_file is not None:
+        text = read_text_file(path, checked, "--text-file", live.POST_NOUN)
+    live.post(text, task_id=args.task_id, role=args.role, provider=args.provider, target=target,
+              log_path=log, verify_log=lambda: require_live_log(base))
+    info(f"Posted to: {log}")
+    return 0
 
 
 def command_watch(args):
@@ -1472,13 +1537,26 @@ def command_doctor(args):
 # --- Entry point -------------------------------------------------------------
 
 
-class StoreOnce(argparse.Action):
-    """Reject a repeated option. By default argparse silently keeps the last value."""
+class StoreText(argparse.Action):
+    """Accept only a string value.
+
+    Old argparse versions turn the `--` in a value such as `--role=--` into an empty list, and
+    then skip the check of choices.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if not isinstance(values, str):
+            parser.error(f"{option_string} does not accept -- as its value")
+        setattr(namespace, self.dest, values)
+
+
+class StoreOnce(StoreText):
+    """Also reject a repeated option. By default argparse silently keeps the last value."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         if getattr(namespace, self.dest, None) is not None:
             parser.error(f"{option_string} can be given only once")
-        setattr(namespace, self.dest, values)
+        super().__call__(parser, namespace, values, option_string)
 
 
 def build_parser():
@@ -1488,7 +1566,7 @@ def build_parser():
 
     def add_command(name, handler, summary, group=commands, **options):
         command = group.add_parser(name, help=summary, description=summary, **options)
-        command.add_argument("--root", metavar="PATH",
+        command.add_argument("--root", action=StoreText, metavar="PATH",
                              help="workspace root (default: the parent of .devconfig)")
         command.set_defaults(handler=handler)
         return command
@@ -1555,8 +1633,8 @@ def build_parser():
         "run", command_run, "Run an agent CLI and record its progress in the event log",
         allow_abbrev=False,
         usage="devctl.py run [--project PATH] --role ROLE --provider PROVIDER --task-id TASK_ID"
-              " [--prompt-file PATH] [--handoff-out PATH] [--raw-out PATH] [--root PATH]"
-              " -- <command> [args...]",
+              " [--prompt-file PATH [--from-role ROLE --from-provider PROVIDER]]"
+              " [--handoff-out PATH] [--raw-out PATH] [--root PATH] -- <command> [args...]",
         epilog="The output of the command is not shown. Use devctl.py watch in another terminal.")
     run.add_argument("--project", action=StoreOnce, metavar="PATH",
                      help="project that holds the log (default: the workspace root)")
@@ -1570,12 +1648,45 @@ def build_parser():
                      help="prompt to send to the stdin of the command (UTF-8, up to 1 MiB). "
                           "The full text is recorded in the event log. If omitted, the command "
                           "inherits stdin and the prompt is not recorded")
+    run.add_argument("--from-role", action=StoreOnce, choices=team.ROLES,
+                     help="role of the sender of the prompt. "
+                          "Use it with --prompt-file and --from-provider")
+    run.add_argument("--from-provider", action=StoreOnce, choices=team.PROVIDERS,
+                     help="service of the sender of the prompt")
     run.add_argument("--handoff-out", action=StoreOnce, metavar="PATH",
                      help=f"new file for the final report only, as one JSON object "
                           f"({' and '.join(live.HANDOFFS)} only)")
     run.add_argument("--raw-out", action=StoreOnce, metavar="PATH",
                      help="new file for the unmodified stdout of the command. "
                           "It may contain secrets")
+
+    post = add_command(
+        "post", command_post, "Post a decision or finding made outside a CLI run to the event log",
+        allow_abbrev=False,
+        usage="devctl.py post [--project PATH] --role ROLE --provider PROVIDER --task-id TASK_ID"
+              " (--text TEXT | --text-file PATH) [--to-role ROLE --to-provider PROVIDER]"
+              " [--root PATH]",
+        epilog="The full text is recorded, so do not include secrets. The speaker is "
+               "self-reported, and a post never replaces approval.")
+    post.add_argument("--project", action=StoreOnce, metavar="PATH",
+                      help="project that holds the log (default: the workspace root)")
+    post.add_argument("--role", action=StoreOnce, required=True, choices=team.ROLES,
+                      help="role of the speaker")
+    post.add_argument("--provider", action=StoreOnce, required=True, choices=team.PROVIDERS,
+                      help="service of the speaker")
+    post.add_argument("--task-id", action=StoreOnce, required=True, metavar="TASK_ID",
+                      help="task ID")
+    body = post.add_mutually_exclusive_group(required=True)
+    body.add_argument("--text", action=StoreOnce, metavar="TEXT",
+                      help="text to post (up to 1 MiB). "
+                           "Use --text-file for long text or text that starts with -")
+    body.add_argument("--text-file", action=StoreOnce, metavar="PATH",
+                      help="file with the text to post (UTF-8, up to 1 MiB)")
+    post.add_argument("--to-role", action=StoreOnce, choices=team.ROLES,
+                      help="role of the recipient. Use it with --to-provider. "
+                           "Omit both when posting to the PM")
+    post.add_argument("--to-provider", action=StoreOnce, choices=team.PROVIDERS,
+                      help="service of the recipient")
 
     watch = add_command("watch", command_watch, "Show the event log (read-only)",
                         allow_abbrev=False)

@@ -14,9 +14,9 @@ import test_pipeline_contract_v21 as docs
 
 
 ROOT = docs.CONFIG.parent
-VERSIONS = ("2", "21", "23", "24", "25", "26")
+VERSIONS = ("2", "21", "23", "24", "25", "26", "27")
 CLI_TESTS = {docs.CONFIG / f"tests/test_devctl_v{v}.py" for v in VERSIONS}
-MATRICES = {docs.CONFIG / f"docs/specifications/v2.{v}-failure-matrix.md" for v in "13456"}
+MATRICES = {docs.CONFIG / f"docs/specifications/v2.{v}-failure-matrix.md" for v in "134567"}
 TEMPLATES = {
     docs.TEMPLATES / name for name in (
         "AGENTS.md.template", "CLAUDE.md.template", "GEMINI.md.template", "README.md.template",
@@ -33,7 +33,7 @@ ENGLISH = (
         "schemas/team.schema.json",
     )}
     | TEMPLATES | MATRICES | CLI_TESTS
-    | {docs.CONFIG / f"tests/test_pipeline_contract_v2{v}.py" for v in "13456"}
+    | {docs.CONFIG / f"tests/test_pipeline_contract_v2{v}.py" for v in "134567"}
     | {docs.SKILLS / skill / "SKILL.md" for skill in v2.REQUIRED_SKILLS}
 )
 READMES = (ROOT / "README.md", docs.README)
@@ -143,7 +143,7 @@ def link_issues(documents):
 
 class EnglishContracts(unittest.TestCase):
     def test_fm_165_english_sources(self):
-        self.assertEqual(len(ENGLISH), 45)
+        self.assertEqual(len(ENGLISH), 48)
         issues = []
         for path in sorted(ENGLISH):
             if not path.is_file():

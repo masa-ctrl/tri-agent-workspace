@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "LiveStreamEvent",
-  "description": "Event that devctl.py run appends to .local/live/stream.jsonl. Each line is one event",
+  "description": "Event that devctl.py run or post appends to .local/live/stream.jsonl. Each line is one event",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "timestamp", "run_id", "task_id", "role", "provider", "type"],
@@ -20,7 +20,7 @@
     "run_id": {
       "type": "string",
       "pattern": "\\S",
-      "description": "Identifies one run. Several runs can append to the same log in parallel"
+      "description": "Identifies one run or post. Several runs and posts can append to the same log in parallel"
     },
     "task_id": {
       "type": "string",
@@ -30,21 +30,41 @@
     "role": {
       "type": "string",
       "enum": ["tech-lead", "implementer", "qa-spec-controller"],
-      "description": "Role of the agent"
+      "description": "Role of the agent. The recipient of the request in a prompt, and the speaker in a message"
     },
     "provider": {
       "type": "string",
       "enum": ["antigravity", "claude-code", "codex"],
       "description": "Service that fills the role"
     },
+    "from_role": {
+      "type": "string",
+      "enum": ["tech-lead", "implementer", "qa-spec-controller"],
+      "description": "Role of the sender of the request. Only a prompt has it, always together with from_provider"
+    },
+    "from_provider": {
+      "type": "string",
+      "enum": ["antigravity", "claude-code", "codex"],
+      "description": "Service of the sender of the request"
+    },
+    "to_role": {
+      "type": "string",
+      "enum": ["tech-lead", "implementer", "qa-spec-controller"],
+      "description": "Role of the recipient. Only a message has it, always together with to_provider"
+    },
+    "to_provider": {
+      "type": "string",
+      "enum": ["antigravity", "claude-code", "codex"],
+      "description": "Service of the recipient"
+    },
     "type": {
       "type": "string",
-      "enum": ["start", "prompt", "text", "tool_use", "tool_result", "status", "error", "end"],
-      "description": "Type of the event. Each run begins with start and finishes with end. Only runs with --prompt-file have a prompt, recorded once right after start"
+      "enum": ["start", "prompt", "text", "tool_use", "tool_result", "status", "error", "end", "message"],
+      "description": "Type of the event. Each run begins with start and finishes with end. Only runs with --prompt-file have a prompt, recorded once right after start. A message comes from post and is a single record independent of any run"
     },
     "text": {
       "type": "string",
-      "description": "Full prompt, message text, tool input or result, or error details"
+      "description": "Full prompt or posted message, reply text, tool input or result, or error details"
     },
     "tool": {
       "type": "string",
@@ -84,7 +104,23 @@
       "then": {
         "required": ["text"],
         "properties": { "stream": false, "tool": false, "summary": false, "is_error": false }
-      }
-    }
+      },
+      "else": { "properties": { "from_role": false, "from_provider": false } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "message" } } },
+      "then": {
+        "required": ["text"],
+        "properties": {
+          "text": { "pattern": "\\S" },
+          "stream": false, "tool": false, "summary": false, "is_error": false
+        }
+      },
+      "else": { "properties": { "to_role": false, "to_provider": false } }
+    },
+    { "if": { "required": ["from_role"] }, "then": { "required": ["from_provider"] } },
+    { "if": { "required": ["from_provider"] }, "then": { "required": ["from_role"] } },
+    { "if": { "required": ["to_role"] }, "then": { "required": ["to_provider"] } },
+    { "if": { "required": ["to_provider"] }, "then": { "required": ["to_role"] } }
   ]
 }

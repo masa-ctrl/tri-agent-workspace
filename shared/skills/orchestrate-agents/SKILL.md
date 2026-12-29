@@ -227,7 +227,7 @@ Choose how to pass the prompt by whether it should be recorded.
 - **Recorded**: Pass it with `--prompt-file`. The full text is recorded in the log, so `watch` can show the request next to the replies. Do not use it for a file that contains secrets such as credentials. `run` does not start if other users can access an existing log, so restrict the log with `chmod 600`.
 - **Not recorded**: Omit `--prompt-file` and add `< <task file>` to the end of the command, to pass the prompt through standard input. `run` does not record this prompt.
 
-The examples below record the prompt.
+The examples below record the prompt. `--from-role` and `--from-provider` name the sender of the request. Replace `antigravity` in the examples with the service that actually fills the Tech Lead seat.
 
 ### Example: Run Claude Code with live monitoring
 
@@ -238,6 +238,7 @@ In **Stage 1** (read-only), use `--raw-out` so that you can read the proposal.
 ```bash
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --from-role tech-lead --from-provider antigravity \
   --prompt-file .local/tasks/IMPL-001-design.md \
   --raw-out .local/handoff/IMPL-001-design.jsonl \
   -- claude -p \
@@ -268,6 +269,7 @@ In **Stage 2** (execution after approval), add `--handoff-out`. `run` extracts a
 ```bash
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role implementer --provider claude-code --task-id IMPL-001 \
+  --from-role tech-lead --from-provider antigravity \
   --prompt-file .local/tasks/IMPL-001-approved.md \
   --handoff-out .local/handoff/IMPL-001-result.json \
   -- claude -p \
@@ -289,6 +291,7 @@ Add `--json` to `codex exec`, and use `--handoff-out` instead of `-o`.
 ```bash
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role qa-spec-controller --provider codex --task-id QA-002 \
+  --from-role tech-lead --from-provider antigravity \
   --prompt-file .local/tasks/QA-002-approved.md \
   --handoff-out .local/handoff/QA-002-result.json \
   -- codex -a never exec --json \
@@ -300,6 +303,27 @@ python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
 ```
 
 For a Failure Matrix proposal or an independent review, change it to `--sandbox read-only`. A proposal is prose, so use `--raw-out` instead of `--handoff-out`.
+
+### Post decisions and findings
+
+The Tech Lead posts with `devctl.py post` at the following points, so that the whole course of the work can be followed in `watch`.
+
+- When you decide on a direction
+- When you approve a proposal or return it
+- When you have summarized the findings of an inspection or a review
+
+```bash
+python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py post --project . \
+  --role tech-lead --provider antigravity --task-id IMPL-001 \
+  --to-role implementer --to-provider claude-code \
+  --text-file .local/tasks/IMPL-001-review.md
+```
+
+- A post never replaces approval. The formal approval is `.local/tasks/<TASK_ID>-approved.md`.
+- The speaker of a post is self-reported and is not verified.
+- The full text of a post stays in the log. Do not include secrets such as credentials.
+- You can pass a short message with `--text`. Omit `--to-role` and `--to-provider` for a message to the PM or to everyone.
+- What a child started by `run` says is recorded automatically, so you do not need to post it.
 
 ### Which output to use
 

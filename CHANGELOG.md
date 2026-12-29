@@ -4,6 +4,22 @@
 
 ## English
 
+### v2.7.0 (2026-12-30)
+
+This release completes the timeline: `watch` can now show what all three seats say to each other, including decisions made outside a CLI run.
+
+- Added `devctl.py post`. It appends one decision, finding or plan to the event log, with `--text` or `--text-file`. `--to-role` and `--to-provider` name the recipient
+- Added `run --from-role` and `--from-provider`. Used together with `--prompt-file`, they record who sent the prompt
+- `watch` shows the sender and recipient as `[tech-lead / antigravity -> implementer / claude-code]`, and posts as `Message:`, in every view
+- Posts are recorded in full, so do not put secrets in them. The input checks and the owner-only log (`chmod 600`) are the same as for `--prompt-file`
+- The speaker of a post is self-reported. A post never replaces approval, which stays in `.local/tasks/<TASK_ID>-approved.md`
+- Fixed values such as `--role=--`, which older Python versions accepted without checking the choices. `run`, `post` and `watch --view` now reject them
+- `live-stream.schema.json` stays at `version: 1` and gains the `message` type and the sender and recipient fields. Existing logs remain readable
+- Updated the guides and the `orchestrate-agents` skill with `post` and the sender options
+- Added the `v2.7-FM-1` Failure Matrix (`FM-234`–`FM-284`) and 50 contract tests (279 total tests across the suite)
+
+A `watch` that is already running skips posts, so restart it after updating. If your shared skills are placed as copies, run `bootstrap` and `sync-skills` again.
+
 ### v2.6.0 (2026-12-30)
 
 This release makes `watch` read like a conversation, and lets you record the prompt next to the replies.
@@ -78,6 +94,22 @@ The first public version. Earlier versions were used privately.
 ---
 
 ## 日本語
+
+### v2.7.0（2026-12-30）
+
+このリリースで、CLI の外で行った判断も含め、3席のやり取りを `watch` で1つの時系列として読めるようにした。
+
+- `devctl.py post` を追加した。判断、所見、方針を `--text` または `--text-file` で渡し、イベントログに1件追記する。宛先は `--to-role` と `--to-provider` で示す
+- `run --from-role` と `--from-provider` を追加した。`--prompt-file` と一緒に指定し、依頼の送信元を記録する
+- `watch` は、どの表示モードでも送信元と宛先を `[tech-lead / antigravity -> implementer / claude-code]` の形で示し、投稿を `Message:` と表示する
+- 投稿は全文を記録するため、機密情報を書かない。入力の検査と、ログを所有者だけに制限する条件（`chmod 600`）は `--prompt-file` と同じである
+- 投稿の発言者は自己申告である。投稿は承認の代わりにならず、正式な承認はこれまでどおり `.local/tasks/<TASK_ID>-approved.md` による
+- 古い Python で、`--role=--` のような値が選択肢の検査を通っていた問題を直した。`run`、`post`、`watch --view` はこれを拒否する
+- `live-stream.schema.json` は `version: 1` のまま、種別 `message` と、送信元と宛先の項目を加えた。既存のログもそのまま読める
+- ガイドと `orchestrate-agents` スキルに、`post` と送信元の指定方法を加えた
+- `v2.7-FM-1` Failure Matrix（`FM-234`〜`FM-284`）と 50 件の契約テストを追加した（全体で計 279 件）
+
+起動中の `watch` は投稿を読み飛ばすため、更新後に起動し直す。共有スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
 ### v2.6.0（2026-12-30）
 

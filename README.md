@@ -118,7 +118,11 @@ Choose how much to show with `--view`:
 - `chat`: the conversation and errors only
 - `raw`: every event in full
 
-Running `claude -p --output-format stream-json` or `codex exec --json` through `devctl.py run` normalizes events into `.local/live/stream.jsonl` (ignored by Git) while preserving `--handoff-out` extraction. Add `--prompt-file <path>` to send the agent its prompt and record the full text, so the request appears next to the replies. Keep secrets out of that file. Prompts passed through standard input are not recorded. See [.devconfig/README.md](.devconfig/README.md) and the `orchestrate-agents` skill for exact commands.
+Running `claude -p --output-format stream-json` or `codex exec --json` through `devctl.py run` normalizes events into `.local/live/stream.jsonl` (ignored by Git) while preserving `--handoff-out` extraction. Add `--prompt-file <path>` to send the agent its prompt and record the full text, so the request appears next to the replies. Keep secrets out of that file. Prompts passed through standard input are not recorded.
+
+To follow all three seats in one timeline, add `--from-role` and `--from-provider` to show who sent each prompt, and use `devctl.py post` to add decisions and findings made outside a CLI run. Posts are recorded in full, so keep secrets out of them too. The speaker is self-reported, and a post never replaces approval.
+
+See [.devconfig/README.md](.devconfig/README.md#live-runs) and the `orchestrate-agents` skill for exact commands.
 
 ### What is in the repository
 
@@ -327,7 +331,11 @@ python3 .devconfig/devctl.py watch my-oss/demo-app
 - `chat`: 会話とエラーだけ
 - `raw`: 全イベントの全文
 
-`devctl.py run` 経由で `claude -p --output-format stream-json` や `codex exec --json` を起動すると、Git 管理外の `.local/live/stream.jsonl` へイベントがリアルタイム追記され、`--handoff-out` による引き継ぎ JSON 抽出もそのまま機能する。`--prompt-file <path>` を付けると、依頼文をエージェントに送って全文を記録し、依頼と返答を並べて読める。このファイルに機密情報を書かない。標準入力で渡した依頼文は記録されない。詳しい手順は [.devconfig/README.md](.devconfig/README.md) と `orchestrate-agents` スキルを参照。
+`devctl.py run` 経由で `claude -p --output-format stream-json` や `codex exec --json` を起動すると、Git 管理外の `.local/live/stream.jsonl` へイベントがリアルタイム追記され、`--handoff-out` による引き継ぎ JSON 抽出もそのまま機能する。`--prompt-file <path>` を付けると、依頼文をエージェントに送って全文を記録し、依頼と返答を並べて読める。このファイルに機密情報を書かない。標準入力で渡した依頼文は記録されない。
+
+3席のやり取りを1つの時系列で追うには、`--from-role` と `--from-provider` で依頼の送信元を示し、CLI の外で行った判断や所見を `devctl.py post` で投稿する。投稿も全文が記録されるため、機密情報を書かない。発言者は自己申告であり、投稿は承認の代わりにならない。
+
+詳しい手順は [.devconfig/README.md](.devconfig/README.md#ライブ監視) と `orchestrate-agents` スキルを参照。
 
 ### リポジトリの構成
 

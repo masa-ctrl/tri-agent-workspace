@@ -1,9 +1,10 @@
-"""Live execution of a child process (run) and monitoring of the event log (watch).
+"""Live execution of a child process (run), posting (post) and monitoring of the event log (watch).
 
 run converts the child's output to events in a common format and appends them to the log, one JSON
-object per line. watch only reads the log and never creates or changes anything. The event format
-is defined by schemas/live-stream.schema.json. The caller (devctl.py) validates the paths. This
-module receives only validated paths and functions that validate them again.
+object per line. post appends one message from outside the CLI. watch only reads the log and never
+creates or changes anything. The event format is defined by schemas/live-stream.schema.json. The
+caller (devctl.py) validates the paths. This module receives only validated paths and functions
+that validate them again.
 """
 
 import contextlib
@@ -27,10 +28,10 @@ except ImportError:  # Windows
     fcntl = None
     import msvcrt
 
-from .team import ROLES
+from .team import PROVIDERS, ROLES
 
 VERSION = 1
-TYPES = ("start", "prompt", "text", "tool_use", "tool_result", "status", "error", "end")
+TYPES = ("start", "prompt", "text", "tool_use", "tool_result", "status", "error", "end", "message")
 REQUIRED = ("timestamp", "run_id", "task_id", "role", "provider", "type")
 VIEWS = ("compact", "chat", "raw")  # the first one is the default
 # The summary value for a continuation of the previous text. watch joins it without a header.
@@ -427,7 +428,7 @@ def publish_new(path, payload):
 
 @contextlib.contextmanager
 def exclusive(descriptor):
-    """Make other runs that write to the same log wait."""
+    """Make other runs and posts that write to the same log wait."""
     if fcntl is not None:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         try:
@@ -444,26 +445,29 @@ def exclusive(descriptor):
         msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
 
 
-def require_private(status, path):
-    """Require that only the owner can access a log that will hold a full prompt (POSIX only)."""
+def require_private(status, path, noun):
+    """Require that only the owner can access a log that will hold a full noun (POSIX only)."""
     mode = stat.S_IMODE(status.st_mode)
     if os.name == "posix" and mode & 0o077:
-        raise LiveError(f"Cannot record the prompt because the log has permissions {mode:04o}: "
+        raise LiveError(f"Cannot record the {noun} because the log has permissions {mode:04o}: "
                         f"{path} (use chmod 600 to restrict it to the owner)")
 
 
 class EventLog:
-    """Append the events of one run, one complete line at a time."""
+    """Append the events of one run or post, one complete line at a time.
 
-    def __init__(self, path, task_id, role, provider, private=False):
+    noun names the content recorded in full. If given, only the owner may have access to the log.
+    """
+
+    def __init__(self, path, task_id, role, provider, noun=None):
         self.path = path
         self.common = {"run_id": uuid.uuid4().hex, "task_id": task_id,
                        "role": role, "provider": provider}
         self.descriptor = os.open(
             str(path), os.O_RDWR | os.O_APPEND | os.O_CREAT | O_BINARY | O_NOFOLLOW, 0o600)
-        if private:
+        if noun is not None:
             try:
-                require_private(os.fstat(self.descriptor), path)
+                require_private(os.fstat(self.descriptor), path, noun)
             except LiveError:
                 self.close()
                 raise
@@ -497,6 +501,29 @@ class EventLog:
             with contextlib.suppress(OSError):
                 os.ftruncate(self.descriptor, size)  # do not leave a partial line
             raise
+
+
+def open_log(path, verify_log, task_id, role, provider, noun=None):
+    """Create the parent directory if needed, and check the path again before opening the log."""
+    verify_log()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    verify_log()
+    return EventLog(path, task_id, role, provider, noun)
+
+
+# --- post --------------------------------------------------------------------
+
+POST_NOUN = "post"
+
+
+def post(text, *, task_id, role, provider, target, log_path, verify_log):
+    """Record one message. target holds the recipient fields, or is empty without a recipient."""
+    try:
+        log = open_log(log_path, verify_log, task_id, role, provider, POST_NOUN)
+    except OSError as exc:
+        raise LiveError(f"Cannot open the log: {log_path} ({exc})") from exc
+    with contextlib.closing(log):
+        log.append(make("message", text=text, **target))
 
 
 # --- run ---------------------------------------------------------------------
@@ -694,11 +721,15 @@ def notice(level, message):
     print(f"[{level}] {message}", file=sys.stderr, flush=True)
 
 
+PROMPT_NOUN = "prompt"
+
+
 def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
-        verify_log, verify_handoff, prompt=None):
+        verify_log, verify_handoff, prompt=None, source=None):
     """Run command and return its exit code. verify_* check the paths again before writing.
 
     If prompt is given, record its full text before starting the child, then send it to stdin.
+    source holds the sender fields, which are recorded only on the prompt event.
     """
     command = resolve_command(command)
     with caught_signals() as caught:
@@ -706,10 +737,8 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
         log = None
         keep_raw = False  # if the child cannot start, remove the empty file so that a retry works
         try:
-            verify_log()
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            verify_log()
-            log = EventLog(log_path, task_id, role, provider, private=prompt is not None)
+            log = open_log(log_path, verify_log, task_id, role, provider,
+                           None if prompt is None else PROMPT_NOUN)
             started = time.monotonic()
 
             def finish(exit_code):
@@ -719,7 +748,7 @@ def run(command, *, task_id, role, provider, log_path, raw_path, handoff_path,
             log.append(make("start"))
             if prompt is not None:
                 try:
-                    log.append(make("prompt", text=prompt))
+                    log.append(make("prompt", text=prompt, **(source or {})))
                 except LiveError as exc:
                     with contextlib.suppress(LiveError):  # a short line may still fit
                         log.append(make("error", text=f"Cannot record the prompt: {exc}",
@@ -822,9 +851,11 @@ CONTROL = re.compile(
     "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 
 COLORS = {"start": "36", "prompt": "34", "text": "32", "tool_use": "33", "tool_result": "35",
-          "status": "90", "error": "31", "end": "36"}
+          "status": "90", "error": "31", "end": "36", "message": "95"}
 LABELS = {"prompt": "Prompt", "tool_use": "Tool", "tool_result": "Result", "status": "Status",
           "error": "Error"}
+# Types that have another party, with the prefix of its fields and what to call it.
+PEERS = {"prompt": ("from", "sender"), "message": ("to", "recipient")}
 
 SUMMARY_LIMIT = 240  # maximum length of a one-line tool summary, including the ellipsis
 ELLIPSIS = "..."
@@ -870,9 +901,26 @@ def read_event(line):
     if (event is None or not intact
             or type(event.get("version")) is not int or event["version"] != VERSION
             or not all(isinstance(event.get(key), str) for key in REQUIRED)
-            or event["type"] not in TYPES):
+            or event["type"] not in TYPES
+            or (event["type"] == "message" and not isinstance(event.get("text"), str))):
         return None
     return event
+
+
+def seats(event):
+    """Return the seats for the header, and a note if the record of the other party is invalid."""
+    own = f"{one_line(event['role'])} / {one_line(event['provider'])}"
+    if event["type"] not in PEERS:
+        return own, ""
+    side, name = PEERS[event["type"]]
+    keys = (f"{side}_role", f"{side}_provider")
+    if not any(key in event for key in keys):
+        return own, ""
+    role, provider = (event.get(key) for key in keys)
+    if role not in ROLES or provider not in PROVIDERS:
+        return own, f"(note: invalid {name} record)"
+    peer = f"{role} / {provider}"
+    return (f"{peer} -> {own}" if side == "from" else f"{own} -> {peer}"), ""
 
 
 def load_object(text):
@@ -1031,14 +1079,14 @@ class Renderer:
             self.output.write(text)
             return
         self.close_line()
-        header = (f"[{clock(event['timestamp'])}] "
-                  f"[{one_line(event['role'])} / {one_line(event['provider'])}]")
+        parties, note = seats(event)
+        header = f"[{clock(event['timestamp'])}] [{parties}]"
         if self.color:
             failed = event.get("is_error") is True or (
                 event["type"] == "end" and event.get("exit_code") != 0)
             code = COLORS["error" if failed else event["type"]]
             header = f"\x1b[{code}m{header}\x1b[0m"
-        self.output.write(" ".join(part for part in (header, label, text) if part))
+        self.output.write(" ".join(part for part in (header, label, note, text) if part))
         self.open_run = event["run_id"]
         if not is_text:
             self.close_line()
@@ -1048,6 +1096,8 @@ class Renderer:
         kind = event["type"]
         if kind == "start":
             return f"Start: {one_line(event['task_id'])}"
+        if kind == "message":
+            return f"Message: {one_line(event['task_id'])}"
         if kind == "end":
             code, elapsed = event.get("exit_code"), event.get("duration_ms")
             code = code if type(code) is int else "unknown"
