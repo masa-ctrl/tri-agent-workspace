@@ -207,6 +207,104 @@ codex -a never exec \
 `workspace-write` は `src/` への書き込みも許可する。変更範囲は、次の検査で確かめる。
 `-o` には最後の応答だけが保存されるため、Codex では抽出の手順はいらない。
 
+## 進行状況をライブで監視する
+
+長い作業では、上のコマンドを `devctl.py run` で包み、別の端末の `devctl.py watch` で進行状況を監視できる。
+2段階の手順、承認、権限の指定は変わらない。`run` は権限を与えず、承認の代わりにもならない。
+
+最初に、別の端末で監視を始める。`run` は子の出力を画面に転送しないため、表示は `watch` に集約される。
+
+```bash
+python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py watch .
+```
+
+ログは、プロジェクトの `.local/live/stream.jsonl` に追記される。
+
+### 例: Claude Code を監視付きで実行する
+
+Claude Code には、`--output-format json` の代わりに `--output-format stream-json --verbose --include-partial-messages` を渡す。
+
+**Stage 1**（読み取り専用）では、提案を読むために `--raw-out` を使う。
+
+```bash
+python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
+  --role implementer --provider claude-code --task-id IMPL-001 \
+  --raw-out .local/handoff/IMPL-001-design.jsonl \
+  -- claude -p \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode dontAsk \
+  --tools "Read,Glob,Grep,Bash" \
+  --allowedTools "Read" "Glob" "Grep" "Bash(git status *)" "Bash(git diff *)" "Bash(git log *)" \
+  --strict-mcp-config \
+  < .local/tasks/IMPL-001-design.md
+```
+
+生出力は1行1イベントの JSONL である。最後の `result` イベントから、提案と、Stage 2 で使うセッション ID を表示する。
+
+```bash
+python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    events = [json.loads(line) for line in f if line.startswith("{")]
+last = [e for e in events if e.get("type") == "result"][-1]
+if last.get("is_error") is not False:
+    sys.exit("Stage 1 が失敗しています: " + sys.argv[1])
+print(last["result"])
+print("session_id:", last["session_id"])
+' .local/handoff/IMPL-001-design.jsonl
+```
+
+**Stage 2**（承認後の実行）では、`--handoff-out` を加える。`structured_output` の抽出と保存を `run` が行うため、手動の抽出はいらない。
+
+```bash
+python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
+  --role implementer --provider claude-code --task-id IMPL-001 \
+  --handoff-out .local/handoff/IMPL-001-result.json \
+  -- claude -p \
+  --output-format stream-json --verbose --include-partial-messages \
+  --resume "$SESSION_ID" \
+  --permission-mode acceptEdits \
+  --permission-prompts none \
+  --allowedTools "Bash(python3 -m unittest *)" "Bash(git status *)" "Bash(git diff *)" \
+  --disallowedTools "Edit(tests/**)" "Edit(docs/specifications/**)" "Bash(git commit *)" "Bash(git push *)" \
+  --strict-mcp-config \
+  --max-budget-usd 5 \
+  --json-schema "$(cat "$SCHEMA")" \
+  < .local/tasks/IMPL-001-approved.md
+```
+
+### 例: Codex を監視付きで実行する
+
+`codex exec` に `--json` を加え、`-o` の代わりに `--handoff-out` を使う。
+
+```bash
+python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
+  --role qa-spec-controller --provider codex --task-id QA-002 \
+  --handoff-out .local/handoff/QA-002-result.json \
+  -- codex -a never exec --json \
+  -C "$PWD" \
+  --sandbox workspace-write \
+  --ephemeral \
+  --output-schema "$SCHEMA" \
+  - < .local/tasks/QA-002-approved.md
+```
+
+Failure Matrix の提案と独立レビューでは、`--sandbox read-only` に変える。提案は文章なので、`--handoff-out` ではなく `--raw-out` を使う。
+
+### 出力の使い分け
+
+| 出力 | 内容 | 用途 |
+|---|---|---|
+| `.local/live/stream.jsonl` | 全サービス共通の形式に直したイベント | `watch` での監視 |
+| `--raw-out` | 子の標準出力をそのまま保存した生出力 | Stage 1 の提案、失敗の調査 |
+| `--handoff-out` | 抽出した最終報告の JSON object だけ | 引き継ぎ報告 |
+
+- `--raw-out` と `--handoff-out` は新規ファイル限定で、既存の報告を上書きしない。再作業では枝番の付いた ID を使う。
+- `run` は子の終了コードをそのまま返す。子が `0` で終わっても、最終報告を抽出できなければ `1` を返し、報告を保存しない。引き継ぎがないものとして扱う。
+- `run` が確かめるのは、報告が JSON object であることまでである。成果物の検査を省略しない。
+- ログと `--raw-out` の生出力には、機密情報が含まれることがある。共有せず、Git にも登録しない。
+- `antigravity` では `--handoff-out` を使えない。
+
 ## 安全のための原則
 
 | 設定 | 理由 |

@@ -4,6 +4,14 @@
 
 ## English
 
+### v2.4.0 (2026-12-29)
+
+- Added `devctl.py run` to wrap non-interactive CLI runs (`claude -p --output-format stream-json`, `codex exec --json`, etc.), streaming normalized JSONL events to `.local/live/stream.jsonl` while supporting atomic `--handoff-out` extraction and `--raw-out` capture
+- Added `devctl.py watch` to follow `.local/live/stream.jsonl` in real time in a terminal pane, with ANSI control sanitization, wait-before-create, truncation recovery, `--from-start`, `--once`, and `--no-color`
+- Added `.devconfig/schemas/live-stream.schema.json` (`version: 1`) for the shared live event stream format
+- Updated `orchestrate-agents` skill and `.devconfig/README.md` with live streaming orchestration examples
+- Added `v2.4-FM-2` Failure Matrix (`FM-128`–`FM-164`) and 36 contract tests (163 total tests across the suite)
+
 ### v2.3.0 (2026-12-28)
 
 This release includes the role changes from v2.2 and the team settings from v2.3.
@@ -41,6 +49,14 @@ The first public version. Earlier versions were used privately.
 ---
 
 ## 日本語
+
+### v2.4.0（2026-12-29）
+
+- 非対話 CLI（`claude -p --output-format stream-json` や `codex exec --json` 等）をラップ実行し、正規化した JSONL イベントを `.local/live/stream.jsonl` へリアルタイム追記しつつ `--handoff-out` のアトミック抽出と `--raw-out` 保存を行える `devctl.py run` を追加
+- `.local/live/stream.jsonl` を統合ターミナル等でリアルタイム追尾表示する `devctl.py watch` を追加（端末制御文字の無害化、ログ未作成時の待機、切り詰め再追尾、`--from-start` / `--once` / `--no-color` に対応）
+- 共通ライブイベントログのスキーマ `.devconfig/schemas/live-stream.schema.json`（`version: 1`）を追加
+- `orchestrate-agents` スキルと `.devconfig/README.md` にライブ配信付き 2 段階オーケストレーション手順を追記
+- `v2.4-FM-2` Failure Matrix（`FM-128`〜`FM-164`）と 36 件の契約テストを追加（全体で計 163 件）
 
 ### v2.3.0（2026-12-28）
 

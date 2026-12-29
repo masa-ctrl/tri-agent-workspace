@@ -1,4 +1,4 @@
-# .devconfig: rules, templates and the management CLI (v2.3)
+# .devconfig: rules, templates and the management CLI (v2.4)
 
 [English](#english) | [日本語](#日本語)
 
@@ -33,8 +33,10 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app        # check a project
 | `sync-skills --all` | Do the same for every project directly under `my-oss` and `experiments`. Projects in `external` are skipped, so name them individually |
 | `team show <project_path> [--assign ROLE=PROVIDER] [--json]` | Show who fills each seat, including personal overrides |
 | `doctor [<project_path>] [--json]` | Check one project, or the whole workspace if no path is given |
+| `run [options] -- <command> [args...]` | Run an agent CLI and record its progress. See [Live runs](#live-runs) |
+| `watch [<project_path>] [options]` | Show the recorded progress in another terminal |
 
-All commands accept `--root <path>`. Exit codes are `0` for success, `1` for an error, and `1` or `2` for invalid arguments.
+All commands accept `--root <path>`. Exit codes are `0` for success, `1` for an error, and `1` or `2` for invalid arguments. `run` returns the exit code of the command it ran.
 CLI messages are in Japanese. For automation, use the exit code and the `ok` and `status` fields of `doctor --json`.
 
 ### Team settings
@@ -144,6 +146,45 @@ Follow these steps to migrate by hand.
    `-f` stages them even if your personal Git excludes match, so you can leave your personal settings as they are. Do not use `git add -f .`, which would also stage `.local/` and the shared skills.
 9. Run `team show` and `doctor` from `<WORKSPACE_ROOT>`. `doctor` reports an error for each required file that is missing from the Git index.
 10. Review `git diff --cached` and commit. The reference project can then be deleted.
+
+### Live runs
+
+`run` starts an agent CLI and records its progress. `watch` shows that record in another terminal and never changes any file. `run` does not print the agent's output, so keep the two separate.
+
+```bash
+# Terminal 1: follow the log
+python3 .devconfig/devctl.py watch my-oss/demo-app
+
+# Terminal 2: run Claude Code
+python3 .devconfig/devctl.py run --project my-oss/demo-app \
+  --role implementer --provider claude-code --task-id IMPL-001 \
+  --raw-out my-oss/demo-app/.local/handoff/IMPL-001-raw.jsonl \
+  -- claude -p --output-format stream-json --verbose --include-partial-messages \
+  < my-oss/demo-app/.local/tasks/IMPL-001-design.md
+```
+
+For Codex, use `--provider codex` and pass `codex exec --json - < task.md` after `--`.
+
+The log is `.local/live/stream.jsonl` in the project, or in `<WORKSPACE_ROOT>` without `--project`. Each line follows `schemas/live-stream.schema.json`. The log is only ever appended to. You can delete it when no `run` is active.
+
+| `run` option | Meaning |
+|---|---|
+| `--role`, `--provider`, `--task-id` | Required. Who is working on what |
+| `--handoff-out <path>` | Save only the final report, extracted as one JSON object: `structured_output` for Claude Code, the last `agent_message` for Codex. If it cannot be extracted, nothing is saved and `run` exits with `1`. Not available for `antigravity` |
+| `--raw-out <path>` | Save the raw output (stdout) exactly as received |
+
+| `watch` option | Meaning |
+|---|---|
+| (none) | Show new events only, until you press Ctrl+C |
+| `--from-start` | Show the existing events first |
+| `--once` | Show the existing events and exit |
+| `--poll-interval <sec>`, `--no-color` | Change the polling interval (0.5 seconds by default), or turn colors off |
+
+- `--raw-out` and `--handoff-out` never overwrite an existing file. Relative paths start from the current directory. The path must be inside the workspace, its parent directory must exist, and it must not pass through a symlink.
+- The log and the `--raw-out` file can contain secrets, such as prompts, source code and credentials printed by a tool. Do not share them. `.local/` is ignored by Git in generated projects. If you track `<WORKSPACE_ROOT>` itself with Git, ignore `.local/` there too.
+- `run` does not grant permissions or replace approval. Pass the same permission options to the CLI as you would without it.
+- If a signal ends the command, the exit code is 128 plus the signal number. Ctrl+C stops the command and returns `130`.
+- On Windows, `cmd.exe` interprets the arguments of `.cmd` and `.bat` files. `run` rejects arguments that would be altered, such as those containing `%` or line breaks. Use the `.exe` version of the CLI, or pass the text through standard input.
 
 ### How skills are placed
 
@@ -393,8 +434,49 @@ python3 .devconfig/devctl.py new-project my-oss/task-app \
 | `bootstrap` | ルートの共通ルール、スキル、標準ディレクトリを整備する |
 | `team show <project_path> [--assign ROLE=PROVIDER] [--json]` | 個人設定も反映した3席の担当を表示する |
 | `doctor [<project_path>] [--json]` | プロジェクト、または省略時はワークスペース全体を検査する |
+| `run [オプション] -- <command> [args...]` | エージェントの CLI を実行し、進行状況を記録する（[ライブ監視](#ライブ監視)） |
+| `watch [<project_path>] [オプション]` | 記録された進行状況を、別の端末で表示する |
 
-終了コードは、成功が `0`、エラーが `1`、引数の誤りが `1` または `2` である。
+終了コードは、成功が `0`、エラーが `1`、引数の誤りが `1` または `2` である。`run` は、実行したコマンドの終了コードをそのまま返す。
+
+#### ライブ監視
+
+`run` はエージェントの CLI を起動して進行状況を記録し、`watch` はその記録を別の端末に表示する。`run` は子の出力を画面に転送しない。`watch` は読み取り専用で、ファイルを変更しない。
+
+```bash
+# 端末1: ログを追尾する
+python3 .devconfig/devctl.py watch my-oss/demo-app
+
+# 端末2: Claude Code を実行する
+python3 .devconfig/devctl.py run --project my-oss/demo-app \
+  --role implementer --provider claude-code --task-id IMPL-001 \
+  --raw-out my-oss/demo-app/.local/handoff/IMPL-001-raw.jsonl \
+  -- claude -p --output-format stream-json --verbose --include-partial-messages \
+  < my-oss/demo-app/.local/tasks/IMPL-001-design.md
+```
+
+Codex では `--provider codex` を指定し、`--` の後に `codex exec --json - < task.md` を渡す。
+
+ログは、プロジェクトの `.local/live/stream.jsonl` に追記する。`--project` を省略した場合は、`<WORKSPACE_ROOT>` の同じ場所を使う。各行の形式は `schemas/live-stream.schema.json` で定める。ログは自動では削除されない。不要になったら、`run` が動いていないときに削除してよい。
+
+| `run` のオプション | 意味 |
+|---|---|
+| `--role`、`--provider`、`--task-id` | 必須。誰が、どのサービスで、何の作業をするか |
+| `--handoff-out <path>` | 最終報告の JSON object だけを抽出して保存する。Claude Code では `structured_output`、Codex では最後の `agent_message` を使う。抽出できなければ何も保存せず、終了コード `1` を返す。`antigravity` では使えない |
+| `--raw-out <path>` | 子の標準出力を、加工せずそのまま保存する |
+
+| `watch` のオプション | 意味 |
+|---|---|
+| なし | 追記分だけを、Ctrl+C を押すまで表示する |
+| `--from-start` | 既存の行も先頭から表示する |
+| `--once` | 既存の行をすべて表示して終了する |
+| `--poll-interval <sec>`、`--no-color` | 確認の間隔を変える（既定は0.5秒）。色を付けない |
+
+- `--raw-out` と `--handoff-out` は新規ファイル限定で、既存のファイルを上書きしない。相対パスは現在のディレクトリを基準とする。ワークスペース内にあり、親ディレクトリが存在し、リンクを経由しないパスだけを使える。
+- ログと `--raw-out` の生出力には、依頼文、ソースコード、ツールが表示した認証情報などの機密情報が含まれることがある。共有しない。生成したプロジェクトでは `.local/` が Git から除外される。`<WORKSPACE_ROOT>` 自体を Git で管理する場合は、そこでも `.local/` を除外する。
+- `run` は権限を与えず、承認の代わりにもならない。CLI には、`run` を使わない場合と同じ権限の指定を渡す。
+- コマンドがシグナルで終了すると、終了コードは「128＋シグナル番号」になる。Ctrl+C ではコマンドを停止し、`130` を返す。
+- Windows では、`.cmd` と `.bat` の引数を `cmd.exe` が解釈する。`%` や改行など、内容が変わってしまう引数は `run` がエラーにする。`.exe` 版の CLI を使うか、標準入力で渡す。
 
 #### スキルの配置方式
 
@@ -435,12 +517,12 @@ python3 .devconfig/devctl.py new-project my-oss/task-app \
 ```text
 .devconfig/
 ├── devctl.py            # 管理 CLI の本体
-├── lib/                 # 管理 CLI の内部モジュール（チーム設定）
+├── lib/                 # 管理 CLI の内部モジュール（チーム設定、ライブ監視）
 ├── new-project.sh       # POSIX 用ラッパー
 ├── new-project.ps1      # Windows PowerShell 用ラッパー
 ├── global-rules.md      # ワークスペース共通ルール
 ├── docs/specifications/ # 承認済みの Failure Matrix
-├── schemas/             # 引き継ぎ報告とチーム設定の JSON Schema
+├── schemas/             # 引き継ぎ報告、チーム設定、イベントログの JSON Schema
 ├── templates/           # 新規プロジェクトのテンプレート（roles/ はロール固有の規約）
 └── tests/               # devctl と規約文書の契約テスト
 ```

@@ -103,6 +103,17 @@ To change the team later, edit the project's `.tri-agent/team.json`. For changes
 
 The settings are a record of who does what. You start the agents, choose the models and open the sessions yourself. For custom teams, personal overrides and moving older projects, see [.devconfig/README.md](.devconfig/README.md#team-settings).
 
+### Watch agents live
+
+When the Tech Lead invokes other agents non-interactively via CLI, you can stream their activity live in an integrated terminal pane:
+
+```bash
+# Open once in a terminal pane (waits automatically until logs appear)
+python3 .devconfig/devctl.py watch my-oss/demo-app
+```
+
+Running `claude -p --output-format stream-json` or `codex exec --json` through `devctl.py run` normalizes events into `.local/live/stream.jsonl` (ignored by Git) while preserving `--handoff-out` extraction. See [.devconfig/README.md](.devconfig/README.md) and the `orchestrate-agents` skill for exact commands.
+
 ### What is in the repository
 
 ```text
@@ -137,7 +148,7 @@ The rules, templates and CLI messages are written in Japanese. Current agents ca
 
 New projects pick up the template change. Existing projects do not, so edit their `AGENTS.md` directly. If your skills are placed as copies, run `bootstrap` and `sync-skills` again.
 
-**Step 2 (optional): translate the rules themselves.** The contract tests look for Japanese phrases in the rules. A full translation therefore also means updating `test_pipeline_contract_v21.py` and `test_pipeline_contract_v23.py`. Treat that as a critical change.
+**Step 2 (optional): translate the rules themselves.** The contract tests look for Japanese phrases in the rules. A full translation therefore also means updating `test_pipeline_contract_v21.py`, `test_pipeline_contract_v23.py` and `test_pipeline_contract_v24.py`. Treat that as a critical change.
 
 ### Before you push: protect your email
 
@@ -298,6 +309,17 @@ python3 .devconfig/devctl.py team show my-oss/duo-app
 
 この設定は、誰が何を担当するかの記録である。エージェントの起動、モデルの切り替え、セッションの管理は利用者が行う。自由な組み合わせ、個人設定、旧プロジェクトの移行は [.devconfig/README.md](.devconfig/README.md#チーム設定) を参照。
 
+### エージェントの動きをリアルタイムで監視する
+
+Tech Lead が他のエージェントを CLI で非対話実行する際、エディタ内の統合ターミナルで思考・ツール実行・完了状況をリアルタイムに確認できる。
+
+```bash
+# 統合ターミナルのペインで開きっぱなしにする（ログ作成前から待機可能）
+python3 .devconfig/devctl.py watch my-oss/demo-app
+```
+
+`devctl.py run` 経由で `claude -p --output-format stream-json` や `codex exec --json` を起動すると、Git 管理外の `.local/live/stream.jsonl` へイベントがリアルタイム追記され、`--handoff-out` による引き継ぎ JSON 抽出もそのまま機能する。詳しい手順は [.devconfig/README.md](.devconfig/README.md) と `orchestrate-agents` スキルを参照。
+
 ### リポジトリの構成
 
 ```text
@@ -332,7 +354,7 @@ shared/knowledge/    開発で得た知見（参考資料）
 
 テンプレートの変更は、新しく作るプロジェクトから反映される。既存のプロジェクトでは、その `AGENTS.md` を直接編集する。スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
-**手順2（任意）: ルール自体を翻訳する。** 契約テストは、ルールに含まれる日本語の語句を照合している。全訳する場合は、`test_pipeline_contract_v21.py` と `test_pipeline_contract_v23.py` も更新する必要がある。重要の作業として扱うこと。
+**手順2（任意）: ルール自体を翻訳する。** 契約テストは、ルールに含まれる日本語の語句を照合している。全訳する場合は、`test_pipeline_contract_v21.py`、`test_pipeline_contract_v23.py`、`test_pipeline_contract_v24.py` も更新する必要がある。重要の作業として扱うこと。
 
 ### push する前に：メールアドレスを保護する
 

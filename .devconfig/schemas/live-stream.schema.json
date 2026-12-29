@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LiveStreamEvent",
+  "description": "devctl.py run が .local/live/stream.jsonl に追記するイベント。1行が1イベントに当たる",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "timestamp", "run_id", "task_id", "role", "provider", "type"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "イベント形式の版"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "記録した時刻。タイムゾーンを必ず含む ISO 8601 形式"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "1回の run を識別する値。同じログに複数の run が並行して追記できる"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "タスク ID（例: IMPL-001）"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["tech-lead", "implementer", "qa-spec-controller"],
+      "description": "担当するロール"
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["antigravity", "claude-code", "codex"],
+      "description": "ロールを担当するサービス"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["start", "text", "tool_use", "tool_result", "status", "error", "end"],
+      "description": "イベントの種別。1回の run は start で始まり、end で終わる"
+    },
+    "text": {
+      "type": "string",
+      "description": "本文、ツールの入力や結果、エラーの内容"
+    },
+    "tool": {
+      "type": "string",
+      "description": "ツール名"
+    },
+    "summary": {
+      "type": "string",
+      "description": "見出しに添える短い説明。type が text で値が continued なら、同じ run の直前の本文の続き"
+    },
+    "stream": {
+      "type": "string",
+      "enum": ["stdout", "stderr"],
+      "description": "子プロセスのどちらの出力に由来するか。run 自身が記録したイベントにはない"
+    },
+    "is_error": {
+      "type": "boolean",
+      "description": "失敗を表すイベントなら true"
+    },
+    "exit_code": {
+      "type": "integer",
+      "description": "子プロセスの終了コード。シグナルによる終了は 128+N、起動できなければ 1"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "実行時間（ミリ秒）"
+    }
+  },
+  "if": { "properties": { "type": { "const": "end" } } },
+  "then": { "required": ["exit_code", "duration_ms"] },
+  "else": { "properties": { "exit_code": false, "duration_ms": false } }
+}

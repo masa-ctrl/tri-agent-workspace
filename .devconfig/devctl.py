@@ -7,6 +7,8 @@
     bootstrap     ワークスペース直下の共通ルール・スキル・標準ディレクトリを整える
     team show     プロジェクトの3席の担当を、個人設定も反映して表示する
     doctor        プロジェクトまたはワークスペースの健全性を検査する
+    run           エージェントの CLI を実行し、進行状況をイベントログに記録する
+    watch         イベントログを別の端末で表示する（読み取り専用）
 
 設計方針:
     - Python 3.9+ の標準ライブラリだけで macOS / Linux / Windows に対応する。
@@ -18,6 +20,7 @@ import argparse
 import contextlib
 import datetime
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -25,13 +28,14 @@ import shutil
 import stat
 import subprocess
 import sys
+import unicodedata
 import uuid
 
 # 検査や表示だけのコマンドで __pycache__ を作らない。
 sys.dont_write_bytecode = True
 # PYTHONSAFEPATH などでスクリプトの場所が検索対象から外れていても読み込めるようにする。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import team  # noqa: E402
+from lib import live, team  # noqa: E402
 
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 SKILL_TARGETS = (Path(".agents", "skills"), Path(".claude", "skills"))
@@ -39,6 +43,7 @@ SKILL_TARGETS = (Path(".agents", "skills"), Path(".claude", "skills"))
 LEGACY_CODEX_SKILLS = Path(".codex", "skills")
 MANIFEST = Path(".local", "synced-skills.json")
 BACKUPS = Path(".local", "backups")
+LIVE_LOG = Path(".local", "live", "stream.jsonl")
 UNTRACKED_PATHS = (".agents/skills", ".claude/skills", ".codex/skills", ".local")
 ROLE_DOCUMENTS = {role: (team.ROLES_DIR / f"{role}.md").as_posix() for role in team.ROLES}
 # 欠けると clone した人に担当や規約が伝わらないため、必ず Git で追跡するファイル。
@@ -265,6 +270,75 @@ def resolve_project(root, value):
             f"ワークスペースルート自身はプロジェクトとして指定できません: {value}"
             "（ルートの整備は bootstrap、検査はパスなしの doctor を使ってください）")
     raise DevctlError(f"ワークスペースルート外は対象にできません: {found[0]}")
+
+
+def resolve_managed_project(root, value):
+    """AGENTS.md を持つ既存プロジェクトだけを受け付ける。"""
+    project = resolve_project(root, value)
+    if not (project / "AGENTS.md").is_file():
+        raise DevctlError(f"AGENTS.md がないため、プロジェクトとして扱えません: {project}")
+    return project
+
+
+def resolve_new_file(root, value, option):
+    """新しく作るファイルのパスを CWD 基準で解決する。
+
+    ルート内のリンクを1つでも経由するパス、ルート外、既存の実体を拒否する。`..` で打ち消される
+    リンクも見逃さないよう、先頭から1要素ずつ調べる。ルートより上のリンクは、ルート自体の
+    別名（macOS の /tmp など）であり得るため、辿ってよい。
+    """
+    if not value.strip():
+        raise DevctlError(f"{option} のパスが空です")
+    given = Path.cwd() / expand_user(value)
+    current = Path(given.anchor)
+    names = given.parts[1:]
+    for index, name in enumerate(names):
+        if name == "..":
+            current = current.parent
+            continue
+        path = current / name
+        last = index == len(names) - 1
+        if not os.path.lexists(path):
+            if last and is_inside(path, root):
+                return path
+            reason = ("親ディレクトリがありません" if is_inside(path, root)
+                      else "ワークスペースルート外には出力できません")
+            raise DevctlError(f"{option}: {reason}: {value}")
+        actual = path.resolve()
+        # Windows のジャンクションは is_symlink で分からないため、解決後のパスも比べる。
+        linked = path.is_symlink() or os.path.normcase(actual) != os.path.normcase(path)
+        if linked and is_inside(path, root):
+            raise DevctlError(f"{option}: リンクを経由するパスには出力できません: {path}")
+        if last:
+            break
+        if not actual.is_dir():
+            raise DevctlError(f"{option}: 親がディレクトリではありません: {path}")
+        current = actual
+    raise DevctlError(f"{option}: 既に存在するため上書きしません: {value}")
+
+
+def require_live_log(base):
+    """ログのパスが、base 直下の実体か未作成であることを確かめる。"""
+    for directory in (LIVE_LOG.parent.parent, LIVE_LOG.parent):
+        require_real(base, directory)
+    require_real(base, LIVE_LOG, directory=False)
+
+
+def require_distinct_outputs(outputs):
+    """出力先が互いに、またはログやその親と重ならないことを確かめる。
+
+    大文字と小文字や Unicode の正規化形の違いを区別しない環境では、別の表記が同じファイルを指す。
+    """
+    def key(path):
+        return tuple(unicodedata.normalize("NFC", part).casefold() for part in path.parts)
+
+    seen = []
+    for label, path in outputs:
+        for other, other_key in seen:
+            shorter, longer = sorted((key(path), other_key), key=len)
+            if longer[:len(shorter)] == shorter:
+                raise DevctlError(f"{label} と {other} の出力先が衝突しています: {path}")
+        seen.append((label, key(path)))
 
 
 def remove_path(path):
@@ -892,13 +966,75 @@ def command_new_project(args):
 def command_team_show(args):
     root = resolve_root(args.root)
     assignments = team.parse_assignments(args.assign)
-    project = resolve_project(root, args.project_path)
-    if not (project / "AGENTS.md").is_file():
-        raise DevctlError(f"AGENTS.md がないため、プロジェクトとして扱えません: {project}")
+    project = resolve_managed_project(root, args.project_path)
     seats, legacy = team.load(project, assignments)
     if legacy:
         warn(team.LEGACY_NOTICE)  # 標準エラーに出し、--json の出力には混ぜない
     print(team.to_json(seats) if args.json else team.describe(seats))
+    return 0
+
+
+# --- run / watch -------------------------------------------------------------
+
+
+def split_child_command(argv):
+    """run の引数を、最初の `--` で devctl 自身の引数と子コマンドに分ける。
+
+    `--` の扱いは argparse の版によって異なるため、子の引数を argparse に渡さない。
+    """
+    if argv[:1] != ["run"] or "--" not in argv:
+        return argv, None
+    index = argv.index("--")
+    return argv[:index], argv[index + 1:]
+
+
+def poll_interval(value):
+    """--poll-interval の値を、有限の正の数として読む。"""
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not (math.isfinite(seconds) and seconds > 0):
+        raise argparse.ArgumentTypeError(f"有限の正の数（秒）を指定してください: {value!r}")
+    return seconds
+
+
+def live_base(root, project_path):
+    """ログを置く場所を返す。省略時はワークスペースルートとする。"""
+    base = root if project_path is None else resolve_managed_project(root, project_path)
+    require_live_log(base)
+    return base
+
+
+def command_run(args):
+    root = resolve_root(args.root)
+    if not args.child or not args.child[0]:
+        raise DevctlError("実行するコマンドを -- の後に指定してください")
+    if not args.task_id.strip():
+        raise DevctlError("--task-id が空です")
+    if args.handoff_out is not None and args.provider not in live.HANDOFFS:
+        raise DevctlError(f"--handoff-out は {args.provider} に対応していません"
+                          f"（対応: {', '.join(live.HANDOFFS)}）")
+    base = live_base(root, args.project)
+    outputs = {option: None if value is None else resolve_new_file(root, value, option)
+               for option, value in (("--raw-out", args.raw_out),
+                                     ("--handoff-out", args.handoff_out))}
+    require_distinct_outputs([("イベントログ", base / LIVE_LOG),
+                              *((k, v) for k, v in outputs.items() if v is not None)])
+    handoff = outputs["--handoff-out"]
+    return live.run(
+        args.child, task_id=args.task_id, role=args.role, provider=args.provider,
+        log_path=base / LIVE_LOG, raw_path=outputs["--raw-out"], handoff_path=handoff,
+        verify_log=lambda: require_live_log(base),
+        # 実行中に差し替えられたパスへ書かないよう、保存の直前にも調べる。
+        verify_handoff=lambda: resolve_new_file(root, str(handoff), "--handoff-out"))
+
+
+def command_watch(args):
+    base = live_base(resolve_root(args.root), args.project_path)
+    live.watch(base / LIVE_LOG, verify_log=lambda: require_live_log(base),
+               from_start=args.from_start, once=args.once, interval=args.poll_interval,
+               color=not args.no_color and sys.stdout.isatty())
     return 0
 
 
@@ -1219,13 +1355,22 @@ def command_doctor(args):
 # --- エントリーポイント ------------------------------------------------------
 
 
+class StoreOnce(argparse.Action):
+    """同じオプションの繰り返しを拒否する。argparse の既定では、後の値が黙って採用される。"""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} は1回だけ指定してください")
+        setattr(namespace, self.dest, values)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="devctl.py", description="マルチエージェント開発ワークスペースの管理 CLI")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
-    def add_command(name, handler, summary, group=commands):
-        command = group.add_parser(name, help=summary, description=summary)
+    def add_command(name, handler, summary, group=commands, **options):
+        command = group.add_parser(name, help=summary, description=summary, **options)
         command.add_argument("--root", metavar="PATH",
                              help="ワークスペースルート（既定: .devconfig の親）")
         command.set_defaults(handler=handler)
@@ -1283,6 +1428,38 @@ def build_parser():
     doctor.add_argument("project_path", nargs="?", metavar="<project_path>",
                         help="省略時はワークスペース全体を検査する")
     doctor.add_argument("--json", action="store_true", help="結果を JSON で出力する")
+
+    run = add_command(
+        "run", command_run, "エージェントの CLI を実行し、進行状況をイベントログに記録する",
+        allow_abbrev=False,
+        usage="devctl.py run [--project PATH] --role ROLE --provider PROVIDER --task-id TASK_ID"
+              " [--handoff-out PATH] [--raw-out PATH] [--root PATH] -- <command> [args...]",
+        epilog="子の出力は表示しない。別の端末の devctl.py watch で確認する")
+    run.add_argument("--project", action=StoreOnce, metavar="PATH",
+                     help="ログを置くプロジェクト（既定: ワークスペースルート）")
+    run.add_argument("--role", action=StoreOnce, required=True, choices=team.ROLES,
+                     help="担当するロール")
+    run.add_argument("--provider", action=StoreOnce, required=True, choices=team.PROVIDERS,
+                     help="起動するサービス。出力の読み取り方を決める")
+    run.add_argument("--task-id", action=StoreOnce, required=True, metavar="TASK_ID",
+                     help="タスク ID")
+    run.add_argument("--handoff-out", action=StoreOnce, metavar="PATH",
+                     help=f"最終報告の JSON object だけを保存する新規ファイル"
+                          f"（{' と '.join(live.HANDOFFS)} のみ）")
+    run.add_argument("--raw-out", action=StoreOnce, metavar="PATH",
+                     help="子の標準出力をそのまま保存する新規ファイル。機密情報を含むことがある")
+
+    watch = add_command("watch", command_watch, "イベントログを表示する（変更はしない）",
+                        allow_abbrev=False)
+    watch.add_argument("project_path", nargs="?", metavar="<project_path>",
+                       help="省略時はワークスペースルートのログを表示する")
+    watch.add_argument("--from-start", action="store_true",
+                       help="既存の行も先頭から表示する（既定: 追記分だけ）")
+    watch.add_argument("--no-color", action="store_true", help="色を付けない")
+    watch.add_argument("--once", action="store_true",
+                       help="既存の行をすべて表示して終了する")
+    watch.add_argument("--poll-interval", type=poll_interval, default=0.5, metavar="SEC",
+                       help="ログを確認する間隔（既定: 0.5 秒）")
     return parser
 
 
@@ -1291,7 +1468,9 @@ def main(argv=None):
         # 日本語を表示できない端末でも、出力の失敗で処理を止めない。
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    argv, child = split_child_command(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(argv)
+    args.child = child
     try:
         return args.handler(args)
     except HANDLED_ERRORS as exc:
