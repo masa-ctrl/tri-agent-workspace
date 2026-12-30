@@ -71,6 +71,8 @@ Critical work runs in two stages: a read-only proposal, then execution after app
    python3 .devconfig/devctl.py doctor my-oss/demo-app
    ```
 
+   You do not have to run `new-project` by hand: open this workspace with your agent and ask in plain language (for example, *"Create a new project `my-oss/demo-app` for a React task app"*), and the agent runs `devctl.py new-project` with `--non-interactive` for you.
+
 3. Open `my-oss/demo-app` with your agents. Adjust `AGENTS.md` and `docs/STATUS.md` to your project first.
 
 Each project gets its own Git repository and first commit. Set your commit email before creating one, as described in [Before you push](#before-you-push-protect-your-email).
@@ -283,6 +285,8 @@ PM はあなた自身である。要件、重大な既知制限、共通ルー�
    python3 .devconfig/devctl.py new-project my-oss/demo-app
    python3 .devconfig/devctl.py doctor my-oss/demo-app
    ```
+
+   コマンドを手打ちしなくても、このワークスペースをエージェントで開いて自然言語で頼むだけでプロジェクトを立ち上げられる（例: *「React でタスク管理アプリを作りたい。技術選定から相談し、方針が決まったら `my-oss/task-app` を作成して」*）。エージェントが自動で `devctl.py new-project --non-interactive` を実行する。
 
 3. `my-oss/demo-app` をエージェントで開く。最初に `AGENTS.md` と `docs/STATUS.md` をプロジェクトに合わせて調整する。
 
