@@ -130,7 +130,7 @@ See [.devconfig/README.md](.devconfig/README.md#live-runs) and the `orchestrate-
 
 ```text
 .devconfig/          rules, templates, management CLI, schema and contract tests
-shared/skills/       six skills used by all three agents
+shared/skills/       eight skills used by all three agents (six core + two optional UI/UX skills)
 shared/knowledge/    lessons learned, useful as background reading
 .github/             CI and issue templates
 ```
@@ -345,7 +345,7 @@ python3 .devconfig/devctl.py watch my-oss/demo-app
 
 ```text
 .devconfig/          ルール、テンプレート、管理 CLI、スキーマ、契約テスト
-shared/skills/       3体が共通で使う6つのスキル
+shared/skills/       3体が共通で使う8つのスキル（コア6種＋UI/UX向け2種）
 shared/knowledge/    開発で得た知見（参考資料）
 .github/             CI と Issue テンプレート
 ```
