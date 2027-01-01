@@ -7,5 +7,6 @@ Lessons learned while three AI agents and one human developed software together.
 ## Articles / 記事
 
 - [2026-12-26: Multi-agent development pipeline v2.1 / マルチエージェント開発パイプライン v2.1](./2026-12-26-multi-agent-pipeline-v2.1.md)
+- [2027-01-01: UI/UX Quality in a Three-Seat Workflow and Two-Tier Visual QA / UI/UX 品質を組み込んだ 3 席分離開発と 2 階建て Visual QA の実証知見](./2027-01-01-ui-quality-workflow-and-visual-qa.md)
 
 <!-- The record-learning skill appends approved entries below. -->
