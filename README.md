@@ -34,15 +34,15 @@ For critical work, run design review, implementation and verification in three s
 
 For each task, the agent uses the role you specify when you invoke it. If you omit the role, it looks up its seat in the team settings. If its service holds several seats or none, it asks you which role to take.
 
-You are the PM. You decide requirements, major known limitations, shared rules and final acceptance.
+You are the PM. Five items are reserved for you: changing requirements (including external contracts and major user-facing defaults), accepting critical known limitations or undetectable-error premises, changing common rules, settling disputes beyond delegation (including QA objections), and final acceptance. Within those boundaries, the Tech Lead decides non-silent-corruption, reversible details directly.
 
-Work is sorted into three levels, so small fixes stay cheap:
+Work is sorted into three levels using two-step criteria, so small fixes stay cheap:
 
 | Level | When | Process |
 |---|---|---|
 | Light | No change to behavior, contracts or pass criteria | One agent fixes it and reports the diff |
-| Standard | Local and reversible | Agree on the approach, then test |
-| Critical | New features, public contracts, or a risk of silently wrong results | All three seats, a Failure Matrix and an independent review |
+| Standard | Does not trigger Critical criteria; local, backward-compatible and reversible | Agree on the approach, then test (no pre-start charter) |
+| Critical | High-risk new features, new/breaking public contracts, or any risk (even a few lines) of silently wrong results | All three seats, a one-page pre-start charter, a Failure Matrix and an independent review |
 
 Critical work runs in two stages: a read-only proposal, then execution after approval. The `orchestrate-agents` skill contains the actual commands.
 
@@ -249,15 +249,15 @@ AI エージェントは、全テストに合格しても間違っているこ�
 
 タスクごとに担当を変えるには、エージェントの呼び出し時にロールを指定する。指定がなければ、エージェントはチーム設定から自分の席を調べる。同じサービスが複数の席を担当する場合や、担当する席がない場合は、どのロールを担うかをあなたに確認する。
 
-PM はあなた自身である。要件、重大な既知制限、共通ルール、最終受入れを決める。
+PM はあなた自身である。5項目（要件の変更［外部契約・利用者へ重大な影響を与える既定値を含む］、重大な既知制限または誤り検知不能前提の受容、共通ルールの改定、委任外対立の裁定［QA 異議権を含む］、最終受入れ）を専決し、Silent Corruption・不可逆・合意要件変更に該当しない仕様詳細は Tech Lead へ委任する。
 
-小さな修正が重くならないよう、作業を3段階に分ける。
+小さな修正が重くならないよう、2ステップの基準で作業を3段階に分ける。
 
 | 段階 | 条件 | 進め方 |
 |---|---|---|
 | 軽微 | 挙動、契約、合否の基準を変えない | 1体で修正し、差分を報告する |
-| 通常 | 影響が局所的で、元に戻せる | 方針を確認し、テストする |
-| 重要 | 新機能、公開契約の変更、誤った結果を黙って返す恐れ | 3席を分離し、Failure Matrix と独立レビューを行う |
+| 通常 | 重要条件に非該当で、互換・局所・可逆等の5条件をすべて満たす | 方針を確認し、テストする（着手前まとめ合意は省略） |
+| 重要 | 高リスクな新機能、公開契約の新設・破壊的変更、数行でも誤った結果を黙って返す恐れ | 3席を分離し、着手前まとめ合意（1回）・Failure Matrix・独立レビューを行う |
 
 重要の作業は、読み取り専用の提案と、承認後の実行の2段階で進める。具体的なコマンドは `orchestrate-agents` スキルにある。
 

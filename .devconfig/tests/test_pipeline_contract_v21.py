@@ -99,6 +99,10 @@ class PipelineContract(unittest.TestCase):
                 CRITICAL, r"new feature|add.{0,12}feature", "API", "CLI", "schema", r"layer|boundary"),
             "risk of silently wrong results is critical": (
                 CRITICAL, SILENT, r"calculation|wrong|corrupt|incorrect|invalid"),
+            "few-line changes that can silently alter values are never downgraded to standard": (
+                CRITICAL, r"few lines", SILENT, r"values?|behavio", r"never downgrade|Step 1|critical trigger"),
+            "standard requires Step 1 non-applicability and all conditions": (
+                STANDARD, r"Step 1", r"all five|all .{0,10}conditions"),
         })
 
     def test_fm_067_level_boundaries(self):
@@ -137,17 +141,23 @@ class PipelineContract(unittest.TestCase):
     def test_fm_070_pm_decisions(self):
         pm = r"\bPM\b|human"
         self.inspect(COMMON, {
-            "PM authority": (pm, ONLY + r"|sole|exclusive|reserved|final say"),
-            "requirements changes": (pm, r"requirement.{0,20}chang|chang.{0,20}requirement"),
-            "product specifications": (pm, "product spec", r"adopt|accept|decid|select|approv|reject"),
-            "major known limitations": (pm, CRITICAL + "|significant|serious", "known limit", r"accept|approv"),
+            "PM five-item authority": (pm, ONLY + r"|sole|exclusive|reserved|final say", r"\bfive\b|5"),
+            "requirements changes including external contracts and product policies/defaults": (
+                pm, r"requirement.{0,20}chang|chang.{0,20}requirement", r"external contract|product polic|default"),
+            "major known limitations or undetectable-error premises": (
+                pm, CRITICAL + "|significant|serious", "known limit", r"cannot be detected|undetectable", r"accept|approv"),
             "shared rules": (pm, r"(?:common|shared|global).{0,20}rules", r"revis|chang|updat|amend"),
-            "unresolved major disputes": (pm, r"major|serious|critical|significant",
-                                          r"conflict|dispute|disagreement", r"unresolved|cannot|delegat|beyond"),
+            "unresolved major disputes including QA objections": (
+                pm, r"major|serious|critical|significant",
+                r"conflict|dispute|disagreement", r"unresolved|cannot|delegat|beyond", r"objection"),
             "final acceptance": (pm, r"final (?:acceptance|sign.off|approval)"),
             "lead reviews designs and tests and returns work within approved requirements": (
                 LEADER, r"approved requirements|within.{0,25}requirements", "design", "test", r"review|approv", RETURN),
-        })
+            "lead decides details outside three objective criteria directly": (
+                LEADER, r"Silent Corruption", r"irreversible|rolled back", r"requirement|external contract", r"directly|without pausing"),
+            "pre-start charter applies to critical work only and is omitted for standard and light": (
+                r"pre-start charter|charter", CRITICAL, ONLY, r"omit.{0,30}Standard.{0,15}Light|Standard and Light"),
+        }, (r"only the PM decides these six items", r"Adopting or rejecting product specifications"))
 
     def test_fm_071_completion_report(self):
         report = r"complet|final report|report.{0,18}PM|PM.{0,18}report"
@@ -156,6 +166,8 @@ class PipelineContract(unittest.TestCase):
             "dismissed findings": (report, r"dismiss|reject|declin|overrul", r"finding|concern|issue|feedback"),
             "location of original QA verdict": (
                 report, r"QA|reviewer|verifier", r"original|verbatim|raw", r"path|location|link"),
+            "delegated major decisions and how mistakes would surface": (
+                report, r"delegated", r"decision", r"mistake|surface"),
             "reproduce technical disputes and recommend a decision to the PM on value judgments": (
                 "reproduc", r"polic|value|trade.off|priorit", r"recommend|propos", "PM"),
         })

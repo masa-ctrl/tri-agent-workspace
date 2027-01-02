@@ -38,6 +38,8 @@ Follow the format in the `failure-matrix` skill. Include the following in the pr
 - The verification approach and the reasons for it
 - A list of cases with IDs such as `FM-001`
 - For each case, the input conditions and how the failure is expected to surface (exception, exit code, standard error)
+- **Primary verification layer x minimal representative set & stopping boundary (one-line table)**: avoid mechanical Cartesian products across all inputs and all layers
+- **Three-point negative controls for core contracts**: for contracts where a broken implementation could still pass superficially, state (1) an example that still passes a wrong implementation, (2) the observable value that exposes the difference, and (3) what this layer cannot see
 - What is out of scope, and the known limitations that need approval
 - The open questions and the test files you plan to create
 
@@ -59,6 +61,8 @@ Look for gaps from these points of view.
 - Do not depend on internal function names or implementation methods that are not in the specification.
 - Isolate the tests from the time, random numbers, the network and the user's settings.
 - Before implementation, confirm that the tests fail because the feature is missing. A test that passes from the start may be verifying nothing.
+- For large multi-layer suites, split test authoring by layer rather than packing everything into one session, and follow the approved primary verification layer one-line table (no Cartesian expansion).
+- Implement the approved three-point negative controls so wrong implementations fail on concrete observable values.
 
 ### Separating Host and Device
 
@@ -91,6 +95,7 @@ In the final verification, try at least one undisclosed input per contract, mean
 - Do not just change the values in the standard example. Change the order, count, type, sign, boundary and combination.
 - Also check that the expected values in the tests are themselves correct against the requirements.
 - Report the inputs you tried, what you expected and the actual results. If you could not run one, leave it as an unverified item.
+- Split large reviews by contract group and emit concise structured notes incrementally (FM candidate, minimal input, observed impact) so evidence survives interruptions under `--sandbox read-only`.
 
 ### Conditions for closing a major defect
 
@@ -106,7 +111,7 @@ Never close a major defect with a fix alone. Before you close it, you must add a
 
 Do not return work over differences in taste. List them separately as optional suggestions.
 
-Report defects in this format.
+Report defects in this format, separating conversion/runtime behavior, downstream measured impact, and unverified impact so Silent Corruption is never blurred with downstream compiler stops or conservative rejections.
 
 ```text
 [FM-xxx] <summary of the defect>
@@ -114,6 +119,8 @@ Report defects in this format.
 - Steps to reproduce: <input or command>
 - Expected: <behavior in the specification>
 - Actual: <observed behavior>
+- Downstream measured impact: <Silent Corruption (concrete value diff) / rejected by downstream compiler or runtime / conservative false rejection / unverified>
+- Unverified impact: <scope not run due to read-only or missing device, or "none">
 ```
 
 ## Reporting
@@ -121,4 +128,10 @@ Report defects in this format.
 - Count `PASS`, `FAIL`, `SKIP`, not run and `ACCEPTED` separately.
 - The handoff JSON is required only for critical work. Follow `handoff.schema.json` and set `from_role` to `qa-spec-controller`.
 - For an independent review, write the defects with their steps to reproduce in `blocking_defects`, the points that need a decision in `open_questions`, and the verdict, the results of the counterexamples you tried and the unverified items in `next_action`. This report becomes the original verdict.
+- **One-line handoff table for read-only unexecuted counterexamples**: Separate new counterexamples that could not run in a read-only sandbox from the standard regression suite so the Tech Lead can verify them directly:
+
+| Target FM | Counterexample input / condition | Expected result | Unverified part |
+|---|---|---|---|
+| `FM-xxx` | (minimal input or reproduction) | (expected output / exit code) | (e.g. real device run / dynamic call count) |
+
 - Do not paste whole tests into the chat. Share the file paths.

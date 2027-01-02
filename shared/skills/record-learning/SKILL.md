@@ -61,8 +61,8 @@ Use this template for the content:
 For a tool/workflow draft, report the file path and ask the PM (human) to review it.
 Only after the PM approves:
 
-1. Move the file from `drafts/` to `<WORKSPACE_ROOT>/shared/knowledge/`
-2. Append one line to `<WORKSPACE_ROOT>/shared/knowledge/INDEX.md`
+1. Integrate any rule or procedure changes into the canonical templates or skills (do not duplicate rules in knowledge entries)
+2. If the entry retains rationale, evidence or concrete recipes, move the file from `drafts/` to `<WORKSPACE_ROOT>/shared/knowledge/` and add one line under the appropriate section of `<WORKSPACE_ROOT>/shared/knowledge/INDEX.md`
 
 ## 5. Suggest follow-up actions
 
@@ -79,5 +79,5 @@ Suggest only. Do not change rules or templates without approval.
 - Write entries in English unless the project's `AGENTS.md` specifies another language
 - Keep entries concise
 - Include concrete code examples when applicable
-- Never overwrite existing entries
+- Never overwrite existing dated learning-log entries (this applies only to dated logs, not to updating rules or skills; if a learning overlaps or refines an existing entry, propose an addendum or rule revision)
 - Never include credentials, personal data, or user-specific absolute paths

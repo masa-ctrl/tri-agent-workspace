@@ -78,17 +78,20 @@ When every agent's retrospective is in, the Tech Lead does the following:
 3. **Extract the common problems and suggestions, and count how often the same problem occurred**
 4. **Write an improvement proposal**
 
-### Promotion rule
+### Promotion and revision rule
 
-If problems with the same cause occur **three or more times in total**, across phases or projects, do not stop at handling each one. Propose promoting the lesson to a permanent rule.
+If problems with the same cause occur **three or more times in total**, across phases or projects, do not stop at handling each one. Propose promoting the lesson to a permanent rule or revising an existing rule.
 
-| Nature of the problem | Promote to |
+| Nature of the problem | Promote or revise in |
 |---|---|
 | Concerns only this project | The project's `AGENTS.md` |
 | Can also happen in other projects | `<WORKSPACE_ROOT>/.devconfig/templates/` |
 | Concerns a specific work procedure | `<WORKSPACE_ROOT>/shared/skills/` |
 | Can be detected mechanically | A test, or a check in `devctl.py doctor` |
 
+- **Check existing rules and prefer in-place revision**: Before promoting, check existing rules, skills and contract tests, and prefer editing, merging or pruning existing text over appending. Add new text only for an independent contract, and include how to resolve any conflict.
+- **One rule, one canonical home**: Do not duplicate the same rule across multiple files. Point other files to the canonical home, duplicating only when a role does not read the canonical file.
+- **Triage pending drafts**: During Step 3, review unresolved drafts in `<WORKSPACE_ROOT>/shared/knowledge/drafts/` and propose adopt, merge, defer (with a revisit condition) or retire to the PM.
 - In the proposal, give the phases where it occurred and the record files as evidence.
 - Consider mechanical detection before a written rule.
 - You may propose promoting a problem that occurred fewer than three times if its impact is severe. In that case, write the reason.
@@ -109,8 +112,8 @@ The main insights taken from each agent's retrospective.
 ### Proposal 1: <title>
 - **Background**: why this improvement is needed
 - **Occurrences**: the total count, and the record files that support it
-- **Promotion**: not applicable, or where to promote it
-- **Change**: what exactly to change and how (file paths and an outline of the diff)
+- **Promotion**: not applicable, or where to promote or revise it
+- **Change**: before -> after checked against existing text (including edits, merges or pruning); if purely additive, add one line explaining why it cannot be merged into an existing rule
 - **Expected effect**: what the improvement makes better
 
 ### Proposal 2: ...

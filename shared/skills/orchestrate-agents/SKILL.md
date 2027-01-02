@@ -58,16 +58,17 @@ For critical work, the Tech Lead never also implements, and never makes the fixe
 
 ## Overall flow
 
-1. Write a task file
-2. **Stage 1**: ask for a proposal, read-only
-3. Review the proposal and write an approval file
-4. Record the baseline for the inspection
-5. **Stage 2**: allow writing and have the approved work done
-6. Inspect the deliverables, and decide to pass or return them
+1. (**Critical only**) Agree on a short one-page pre-start charter with the PM (see "Approval authority" in `AGENTS.md`). Omit it for Standard and Light work
+2. Write a task file
+3. **Stage 1**: ask for a proposal, read-only
+4. Review the proposal and write an approval file
+5. Record the baseline for the inspection
+6. **Stage 2**: allow writing and have the approved work done
+7. Inspect the deliverables, and decide to pass or return them
 
 If you combine design and execution in one call, the agent either prints a request for approval and exits, or implements without approval. Always separate them.
 
-The standard order is: QA proposes the Matrix, the Tech Lead adds counterexamples and approves it, QA writes the tests, the Implementer proposes a design, approval, the Implementer implements, the Tech Lead inspects, and QA reviews independently.
+The standard order is: (for Critical work, a pre-start charter,) QA proposes the Matrix, the Tech Lead adds counterexamples and approves it, QA writes the tests, the Implementer proposes a design, approval, the Implementer implements, the Tech Lead inspects, and QA reviews independently.
 
 ## Preparation
 
@@ -88,40 +89,36 @@ Write the following in `.local/tasks/<TASK_ID>-<slug>.md`. Give each file only o
 - The path of the role rules (such as `.tri-agent/roles/implementer.md`. For a project in the old format, see "Check who fills each seat")
 - The paths of the specifications, Failure Matrix and tests that must be read
 - What may be changed, and what must not be changed
-- The completion criteria and the test command to run
+- The completion criteria and the test command to run (**state test execution ownership explicitly**, e.g. Host-only tests by Implementer and Device/real-environment or full suites by Tech Lead, to prevent permission denials and duplicate runs)
+  - Never pre-fix `open_questions: []` or `status: "completed"` in the completion criteria. State that any unresolved questions or acceptance-scope shifts must be recorded in `open_questions` for the Tech Lead to rule on.
 - The stage of this call and the expected output
+  - When using `devctl.py run --handoff-out`, tell the child agent not to create or edit the handoff JSON file itself and only return the schema-shaped final response (pair with `--disallowedTools "Edit(.local/handoff/**)" "Write(.local/handoff/**)"` for Claude Code).
+  - Put lengthy tables, comparison notes or handoff details in a separate Markdown file (such as `.local/handoff/<TASK_ID>-notes.md`) and point to it via `handoff_markdown_path` instead of packing `next_action`.
+- Split large multi-layer Critical tasks (such as compiler + runtime) by layer or contract group (one session = one responsibility) to avoid quadratic input-token growth, linking cross-layer representative cases via shared `FM-xxx` IDs.
+- Give each verification command as a single simple command rather than chained pipelines so permission filters do not block it.
+
+### Pre-request check (commands and verification tools)
+
+Before issuing a Stage 1 or Stage 2 task file, confirm two things:
+
+1. **Exact command alignment**: Match the exact form of any measurement or verification command written in the task file with the CLI `--allowedTools` entries (for example, single-unit verification or compiler syntax-check commands writing only to `.local/cache/`).
+2. **Early tool sanity check**: At the start of Stage 1, run a quick sanity check on downstream verification tools (compilers, debuggers, dynamic probes) so permission prompts or environment limits do not stall Stage 2.
 
 For the QA seat, also say explicitly to use the `qa-spec-controller` skill. Placing the settings files does not switch the role by itself.
 
 ## Stage 1: Read-only proposal
 
-### Example: Claude Code (design proposal)
+Require three mandatory sections and two recommended sections in an Implementer Stage 1 design proposal (in addition to approach, files and open questions):
 
-```bash
-claude -p \
-  --permission-mode dontAsk \
-  --tools "Read,Glob,Grep,Bash" \
-  --allowedTools "Read" "Glob" "Grep" "Bash(git status *)" "Bash(git diff *)" "Bash(git log *)" \
-  --strict-mcp-config \
-  --output-format json \
-  < .local/tasks/IMPL-001-design.md \
-  > .local/handoff/IMPL-001-design.json
-```
+- **Mandatory 1 — Literal deviations from the Matrix**: Proactively flag any point where the design differs literally from a mandatory rule in the Failure Matrix, even if you believe it is equivalent or safe.
+- **Mandatory 2 — What to retire**: List approximate checks, legacy guards or duplicate paths that become unnecessary once a new safety net or structural improvement lands (reduce approximations while adding features).
+- **Mandatory 3 — Inputs where both toolchains succeed with different values**: Whenever widening acceptance, check whether any input compiles/runs without error on both source and target toolchains while silently changing values, including places where an AST or IR drops information (check both false-negative misses and false-positive rejections).
+- **Recommended — Approximations that lean permissive**: List any remaining heuristics and under what conditions they could err toward accepting input.
+- **Recommended — Follow-ups from prior retrospectives**: Note how open concerns carried over from previous phases are addressed.
 
-In the output JSON, `result` is the proposal and `session_id` is the session ID to use in Stage 2.
+Allow read-only inspection commands (such as compiler syntax checks or `.local/cache/`-only probes) in `--allowedTools`, or attach measured outputs gathered by the Tech Lead, so design assumptions are verified rather than guessed.
 
-### Example: Codex (Failure Matrix proposal)
-
-```bash
-codex -a never exec \
-  -C "$PWD" \
-  --sandbox read-only \
-  --ephemeral \
-  -o .local/handoff/QA-001-matrix.md \
-  - < .local/tasks/QA-001-matrix.md
-```
-
-`--ephemeral` keeps no session. It keeps the proposal, the test writing and the review independent, so that earlier assumptions are not carried over.
+Use the standard `devctl.py run` commands in "Watching the progress live" below. Reuse of Claude Code's Stage 1 `session_id` is strictly limited to Implementer Stage 1 -> Stage 2; QA calls (proposal, test writing, independent review) always run in independent sessions (such as `--ephemeral`).
 
 ## Approval
 
@@ -133,7 +130,7 @@ Review the proposal, and write the following in `.local/tasks/<TASK_ID>-approved
 - The files that may be changed
 - The instructions and completion criteria for Stage 2
 
-If it includes anything reserved for the PM (such as changing requirements, adopting or rejecting a product specification, accepting a critical known limitation, or revising the common rules), do not proceed until the PM approves.
+If it includes any of the five items reserved for the PM under "Approval authority" in `AGENTS.md` (or widening acceptance, weakening tests, turning `FAIL` into `ACCEPTED`, or skipping required checks), do not proceed until the PM approves. Decide specification details that do not trigger the three objective criteria directly without pausing for the PM.
 If the proposal has a problem, write down your findings and repeat Stage 1.
 
 ## Record the baseline for the inspection
@@ -150,32 +147,22 @@ If there are already uncommitted changes, make a note of them, so that you can t
 
 ## Stage 2: Execution after approval
 
-### Example: Claude Code (implementation)
+Use the standard `devctl.py run` commands in the next section, adjusting allowed test commands and budget limits to your project.
 
-Resume the same session from the same directory as Stage 1.
+- **Claude Code `--resume` budget**: `--max-budget-usd` applies to the **cumulative session cost**, not just the resumed call. Set it above Stage 1 cumulative spend plus expected Stage 2 spend.
+- **Long runs and host sleep**: Repeated `api_retry` loops during host sleep can consume tokens and budget without progress. Pace long runs around rate-limit windows and finish at natural boundaries before sleep.
+- **Codex write scope**: `--sandbox workspace-write` also allows writing to `src/`. Always verify the changed scope during inspection.
+- **Never overwrite an existing report**: For rework, use an ID with a suffix such as `IMPL-001-R2`.
 
-```bash
-SESSION_ID="<session_id from Stage 1>"
+### Running the CLIs directly without `devctl.py run`
 
-claude -p \
-  --resume "$SESSION_ID" \
-  --permission-mode acceptEdits \
-  --permission-prompts none \
-  --allowedTools "Bash(python3 -m unittest *)" "Bash(git status *)" "Bash(git diff *)" \
-  --disallowedTools "Edit(tests/**)" "Edit(docs/specifications/**)" "Bash(git commit *)" "Bash(git push *)" \
-  --strict-mcp-config \
-  --max-budget-usd 5 \
-  --output-format json \
-  --json-schema "$(cat "$SCHEMA")" \
-  < .local/tasks/IMPL-001-approved.md \
-  > .local/handoff/IMPL-001-raw.json
-```
+If you run a CLI directly without live monitoring, pass the task file on stdin (`< .local/tasks/...`) and adjust the output flags as follows:
 
-Adjust the allowed test command and the budget limit to your project.
-
-The output of `claude` is an outer JSON object that includes information about the run. Only `structured_output` is the handoff report, so extract it and save it to `.local/handoff/<TASK_ID>-result.json`.
+- **Claude Code**: Use `--output-format json` to save the outer JSON envelope to `.local/handoff/IMPL-001-raw.json`, then extract `structured_output` and save it to `.local/handoff/<TASK_ID>-result.json` (never deliver `IMPL-001-raw.json` as the final report; if extraction fails, treat the handoff as missing).
+- **Codex**: Omit `--json` and pass `-o .local/handoff/<TASK_ID>-result.json` (or `.md` for prose proposals) to save only the final response.
 
 ```bash
+# Extracting structured_output from a direct Claude Code run
 python3 -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
@@ -188,29 +175,9 @@ with open(sys.argv[2], "x", encoding="utf-8") as f:
 ' .local/handoff/IMPL-001-raw.json .local/handoff/IMPL-001-result.json
 ```
 
-If the extraction fails, treat the handoff as missing. Do not use `IMPL-001-raw.json` as the final deliverable.
-Do not overwrite an existing report. For rework, use an ID with a suffix.
-
-### Example: Codex (writing tests)
-
-This is a new session, so write the path of the approved Matrix in the task file.
-
-```bash
-codex -a never exec \
-  -C "$PWD" \
-  --sandbox workspace-write \
-  --ephemeral \
-  --output-schema "$SCHEMA" \
-  -o .local/handoff/QA-002-result.json \
-  - < .local/tasks/QA-002-approved.md
-```
-
-`workspace-write` also allows writing to `src/`. Check the scope of the changes in the inspection below.
-`-o` saves only the last response, so Codex needs no extraction step.
-
 ## Watching the progress live
 
-For long work, you can wrap the commands above in `devctl.py run` and follow the progress with `devctl.py watch` in another terminal.
+By default, start agent CLIs through `devctl.py run` and follow the progress with `devctl.py watch` in another terminal.
 The two stages, the approval and the permission options stay the same. `run` grants no permissions and does not replace approval.
 
 First, start watching in a separate terminal. `run` does not forward the child's output to the screen, so everything is shown in `watch`.
@@ -264,9 +231,11 @@ print("session_id:", last["session_id"])
 ' .local/handoff/IMPL-001-design.jsonl
 ```
 
-In **Stage 2** (execution after approval), add `--handoff-out`. `run` extracts and saves `structured_output`, so you do not extract it by hand.
+In **Stage 2** (execution after approval), resume from the same directory as Stage 1 with `session_id` and add `--handoff-out`. `run` extracts and saves `structured_output`, so you do not extract it by hand.
 
 ```bash
+SESSION_ID="<session_id from Stage 1>"
+
 python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   --role implementer --provider claude-code --task-id IMPL-001 \
   --from-role tech-lead --from-provider antigravity \
@@ -302,7 +271,7 @@ python3 "<WORKSPACE_ROOT>"/.devconfig/devctl.py run --project . \
   -
 ```
 
-For a Failure Matrix proposal or an independent review, change it to `--sandbox read-only`. A proposal is prose, so use `--raw-out` instead of `--handoff-out`.
+For a Failure Matrix proposal or an independent review, change it to `--sandbox read-only`. A proposal is prose, so omit `--output-schema "$SCHEMA"` and use `--raw-out` instead of `--handoff-out`.
 
 ### Post decisions and findings
 
@@ -390,21 +359,25 @@ Failure Matrix: <path>
 Diff: <base commit and target paths>
 ```
 
-If Codex fills the seat, run the Codex command from Stage 1 with `--output-schema "$SCHEMA"` added and `-o` changed to `.local/handoff/<TASK_ID>-result.json`.
+If Codex fills the seat, use the "Run Codex with live monitoring" example above with `--sandbox read-only` and `--handoff-out .local/handoff/<TASK_ID>-result.json` (or `-o .local/handoff/<TASK_ID>-result.json` when running directly).
 Keep this file as the original verdict, without summarizing or rewriting it. Treat any check that could not run in read-only mode as unverified.
+
+For large or multi-layer diffs, split the independent review into small contract groups to guard against rate limits or interruptions, and post scope/progress checkpoints with `devctl.py post` before and after each pass. If PM final acceptance proceeds with an incomplete final independent review, explicitly record both known limitations and the missing final review verdict in `docs/STATUS.md` and the Failure Matrix.
 
 ## Passing and the completion report
 
 If the independent review finds no major defect, update `docs/STATUS.md`. Commit only after the inspection and the review are finished.
 If a major defect is found, add it to the Failure Matrix and the regression tests, and do not close it until you have confirmed the fix.
 
-The completion report to the PM must include the unverified items, the major findings that the Tech Lead dismissed with the reasons, and the path of the original QA verdict.
+The completion report to the PM must include the four items defined in `.tri-agent/roles/tech-lead.md` section 4 (unverified items, dismissed major findings with reasons, path of the original QA verdict, and delegated major decisions with how mistakes would surface).
+Also list 1 to 3 reusable learning candidates and ask the PM whether to run `record-learning` or `phase-retrospective` (or `extract-knowledge` at milestones). Never modify shared rules or knowledge without PM approval.
 
 ## Returning and interrupting work
 
-- Write a return file with the `FM-xxx`, the steps to reproduce, the expected result and the actual result. You may pass it to the Implementer in the same session. Pass it to the QA / Spec Controller in a new session.
+- Write a return file with the `FM-xxx`, the steps to reproduce, the expected result and the actual result. For local fixes you may pass it to the Implementer in the same session (`--resume`), but switch to a new session for design revisions or long sessions (around 100+ turns). Always pass rework to the QA / Spec Controller in a new session.
 - For rework, use an ID with a suffix, such as `IMPL-001-R2`, and keep the earlier report.
 - If an approved test was changed, return the work whatever the change was.
-- If the same problem remains after you return it twice, stop repeating and review the design and the Failure Matrix.
+- **Read-only consultation before returning (recommended even before the first return)**: When an independent review raises multiple boundary findings, hold a short read-only consultation with the Implementer (and QA if needed) before rewriting the Matrix or returning, to separate false rejections vs missed rejections, downstream compiler/runtime stops, and whether approximate re-implementation is justified.
+- If the same problem (or same root structure) remains after returning twice, stop local patches and switch to a design and Failure Matrix review. Start with a short read-only design consultation with the Implementer asking whether the underlying premise should change into a structure that avoids guessing.
 - If `status` is `blocked` or `needs_approval`, answer the `open_questions` before resuming.
 - Before you revert an unintended change, check that it does not include uncommitted changes that were already there.

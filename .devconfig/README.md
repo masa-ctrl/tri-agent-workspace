@@ -1,4 +1,4 @@
-# .devconfig: rules, templates and the management CLI (v2.7)
+# .devconfig: rules, templates and the management CLI (v2.8)
 
 [English](#english) | [日本語](#日本語)
 
@@ -250,10 +250,10 @@ python3 .devconfig/devctl.py post --project my-oss/demo-app \
 | Level | Applies to | How to proceed |
 |---|---|---|
 | Light | Changes that affect none of the behavior, the contracts or the pass criteria | One agent makes the change and reports the diff |
-| Standard | Local, reversible changes | Agree on the approach, then test |
-| Critical | New features, changes to public contracts, or a risk of silently wrong results | Separate the three roles and follow every step |
+| Standard | Does not trigger Step 1 Critical criteria and satisfies all five Standard conditions (clear criteria, compatible, local, reversible, no high risk) | Agree on the approach, then test (pre-start charter omitted) |
+| Critical | Step 1 high-risk new features, new or breaking changes to public contracts, or any risk—even in a few lines—of silently wrong results | Separate the three roles, agree on a one-page pre-start charter, and follow every step |
 
-The handoff JSON is required only for critical work. The generated `AGENTS.md` has the exact conditions.
+The handoff JSON is required only for critical work. The generated `AGENTS.md` has the exact two-step criteria and five-item PM authority rules.
 
 ### Lifecycle
 
@@ -349,7 +349,7 @@ python3 .devconfig/devctl.py doctor my-oss/demo-app
 重要な作業では、設計審査・実装・検証を別々のセッションで行い、独立レビューには必ず新しいセッションを使う。どの段階でも、作った本人が自分の成果物に合格判定を出してはならない。
 
 全員に共通する規約は `AGENTS.md` に置く。`CLAUDE.md` と `GEMINI.md` は、共通規約とロール規約へ案内する中立な入口である。`CLAUDE.md` は `@AGENTS.md` で共通規約を読み込む。
-承認済み要件の範囲内の設計とテストは Tech Lead が審査する。要件の変更、共通ルールの改定、最終受入れなどは PM（人間）が決める。
+承認済み要件の範囲内の設計とテスト、および客観3条件（Silent Corruption・不可逆・合意要件変更）に該当しない仕様詳細は Tech Lead が審査・裁定する。要件の変更、重大な既知制限または誤り検知不能前提の受容、共通ルールの改定、委任外対立、最終受入れの5項目は PM（人間）が決める。
 
 ### チーム設定
 
@@ -464,10 +464,10 @@ v2.2 より前に作ったプロジェクトには `.tri-agent/` がない。そ
 | 段階 | 対象 | 進め方 |
 |---|---|---|
 | 軽微 | 挙動、契約、合否の基準を変えない変更 | 1体で修正し、差分を報告する |
-| 通常 | 影響が局所的で、元に戻せる変更 | 方針を確認し、テストする |
-| 重要 | 新機能や公開契約の変更、誤った結果を黙って返す恐れがある変更 | 3ロールを分離し、全手順を行う |
+| 通常 | Step 1（重要条件）に非該当で、基準明確・互換・局所・可逆・高リスクなしの5条件を満たす変更 | 方針を確認し、テストする（着手前まとめ合意は省略） |
+| 重要 | Step 1 の高リスク新機能や公開契約の新設・破壊的変更、数行でも誤った結果を黙って返す恐れがある変更 | 3ロールを分離し、着手前まとめ合意（1回）から独立レビューまでの全手順を行う |
 
-引き継ぎ JSON が必須なのは、重要の作業だけである。詳しい判定条件は、生成される `AGENTS.md` の「Three work levels」に書かれている。
+引き継ぎ JSON が必須なのは、重要の作業だけである。詳しい2ステップ判定条件と PM 専決5項目は、生成される `AGENTS.md` の「Three work levels」と「Approval authority」に書かれている。
 
 ### ライフサイクル
 

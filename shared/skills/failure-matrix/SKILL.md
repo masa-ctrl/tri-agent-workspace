@@ -55,7 +55,15 @@ Present the matrix before implementation. Include, at minimum:
 5. Environment-dependent cases
    - what runs in Host-only environments
    - what requires real devices, external tools, or specific OS/runtime support
-6. Planned artifacts
+6. Primary verification layer & minimal representative set (one-line mapping table)
+   - Map each contract group to its primary verification layer (e.g. Extract / Transform / Runtime / Device Smoke), minimal representative input set, and stopping boundary in a compact table
+   - **Do not** mechanically expand a Cartesian product of all inputs x all layers
+7. Negative controls for core contracts
+   - For each core contract where a broken implementation could still produce a superficial PASS, record three items:
+     1. **Example that still passes a wrong implementation** (e.g. total thread count matches even when grid/block axes are swapped)
+     2. **Observable value that exposes the difference** (e.g. per-thread component multiset, IR diff, or `sizeof`/comparison output)
+     3. **What this layer cannot see** (e.g. Host-only cannot prove real device execution; a passing device run cannot prove synchronization completeness)
+8. Planned artifacts
    - test file paths
    - the tracked path for the approved matrix
    - result/report file paths when needed
@@ -87,6 +95,9 @@ ID rules:
   - return code
   - stderr
 - For reject cases, also state what must remain unchanged, such as existing files
+- When defining fault-injection or synthetic/adversarial input mutations, pair each class with (a) the concrete misimplementation it guards against and (b) its stopping boundary so independent re-reviews do not drift into unbounded mutation loops
+- **Self-check mandatory rules vs. recommended examples**: Before submitting or approving the matrix, check every recommended example against every mandatory rule one by one. Separate observable safety invariants from specific implementation mechanisms
+- **Check inputs where both toolchains succeed with different values**: Whenever widening acceptance, explicitly ask whether any input can succeed on both source and target toolchains while silently producing different values (including places where an AST or IR drops information, checking both false-negative misses and false-positive rejections)
 
 ## Reporting results
 
@@ -101,7 +112,7 @@ Keep these states separate. Only `PASS` counts as passing.
 | `ACCEPTED` | known limitation approved for this phase |
 
 - Never use `SKIP` to hide a defect or a missing implementation.
-- `ACCEPTED` needs approval. The Tech Lead approves ordinary limitations. The PM approves changes to requirements and major known limitations.
+- `ACCEPTED` needs approval. The Tech Lead approves ordinary limitations within delegated authority (not Silent Corruption, irreversible, or changing agreed requirements). The PM approves changes to requirements, major known limitations, and acceptance of premises or scope where errors cannot be detected.
 - Do not blur accepted limitations and blocking defects.
 
 ## Recommended wording

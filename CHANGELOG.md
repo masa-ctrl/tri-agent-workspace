@@ -4,6 +4,20 @@
 
 ## English
 
+### v2.8.0 (2027-01-02)
+
+This release streamlines human-in-the-loop governance, tightens verification practices from real three-seat runs, and prevents rule bloat as teams promote lessons.
+
+- **Five-item PM authority & pre-start charter**: Consolidated PM-reserved decisions from six items to five (folding external-impact product policies into requirements and undetectable-error premises into known limitations). The Tech Lead now decides specification details directly when none of three objective criteria apply (Silent Corruption, irreversibility, or changing agreed requirements). Critical work uses a one-page pre-start charter (omitted for Standard and Light) paired with a fourth completion report item listing delegated decisions and how mistakes would surface
+- **Two-step work-level criteria**: Defined explicit Step 1 Critical triggers (including few-line changes that could silently alter values) and five required Step 2 Standard conditions, aligned across `AGENTS.md.template`, `v2.1-failure-matrix.md` and `test_pipeline_contract_v21.py`
+- **Stronger verification & orchestration skills**:
+  - `orchestrate-agents`: Unified standard CLI examples around `devctl.py run`, deduplicated canonical rule copies, added pre-request command/tool checks, Stage 1 mandatory three sections (literal deviations, what to retire, inputs where both toolchains succeed with different values), `--resume` cumulative budget guidance, and read-only consultation before returning
+  - `failure-matrix` & `qa-spec-controller`: Added one-line primary verification layer tables (no Cartesian expansion), three-point negative controls for core contracts, mandatory-rule vs example self-checks, structured downstream-impact defect reporting, and a one-line handoff table for read-only unexecuted counterexamples
+- **Revision-first knowledge promotion (anti-bloat)**: Updated `phase-retrospective`, `extract-knowledge` and `record-learning` to check existing rules before promoting, prefer in-place editing/merging/pruning over appending, keep one canonical home per rule, and triage pending `drafts/` during retrospectives. Categorized `shared/knowledge/INDEX.md` and added a bilingual article on safety nets, the three pre-approximation questions, long-running CLI practices and `DYLD_INSERT_LIBRARIES` dynamic verification
+- **Included from `main` since v2.7.0**: Symlink-race hardening in `lib/live.py`, natural-language project creation guidance in `README.md`, optional `ui-design-spec` and `ui-quality-qa` shared skills, and the bilingual UI/UX & Visual QA learning article
+
+Existing projects are not modified automatically. If your shared skills are placed as copies, run `bootstrap` and `sync-skills` again.
+
 ### v2.7.0 (2026-12-30)
 
 This release completes the timeline: `watch` can now show what all three seats say to each other, including decisions made outside a CLI run.
@@ -94,6 +108,20 @@ The first public version. Earlier versions were used privately.
 ---
 
 ## 日本語
+
+### v2.8.0（2027-01-02）
+
+このリリースでは、3席分離の実戦運用で得た知見をもとに、PM 承認フローの軽量化、検証・オーケストレーション手順の強化、およびスキル・ナレッジ肥大化を防ぐ「照合・改定優先」の昇格ルールを導入した。
+
+- **PM 専決 5 項目化と着手前まとめ合意**: PM 専決を 6 項目から 5 項目へ整理し（利用者へ重大な影響を与える製品方針・既定値は要件へ、誤り検知不能な前提は既知制限へ吸収）、客観 3 条件（Silent Corruption・不可逆・合意要件変更）に該当しない仕様詳細は Tech Lead が即決できるようにした。重要作業のみ着手前に 1 枚の「まとめ合意」を結び（通常・軽微は省略）、完了報告 4 点目（Tech Lead 裁定した主要仕様と誤っていた場合の現れ方）で事後透明性を担保する
+- **「重要 / 通常」2 ステップ判定基準**: Step 1（重要条件：数行でも黙って値が変わる変更を含む）と Step 2（通常 5 条件の全充足）を明文化し、`AGENTS.md.template`・`v2.1-failure-matrix.md`・`test_pipeline_contract_v21.py` を完全整合した
+- **検証・オーケストレーションスキルの強化**:
+  - `orchestrate-agents`: 標準コマンド例を `devctl.py run` へ一本化して重複を圧縮し、依頼書作成前チェック（実測コマンド一致・検証道具疎通）、Stage 1 必須 3 欄（正本字義差・やめるもの・両処理系成功で値が変わる入力）、`--resume` 累計予算注意、差し戻し前の読み取り専用相談を追加
+  - `failure-matrix` / `qa-spec-controller`: 主検証層 × 最小代表セットの 1 行表（直積展開禁止）、核心契約の負の対照 3 点、必須条件 vs 推奨例の整合自己確認、後段実測影響の分離報告、read-only 未実行反例の 1 行引継ぎ表を追加
+- **肥大化を防ぐ照合・改定優先の昇格ルール**: `phase-retrospective`・`extract-knowledge`・`record-learning` を改定し、追記偏重をやめて既存規約との照合・置換・統合優先、1 規則 1 正本、振り返り時の未決 `drafts/` 棚卸しを導入。`shared/knowledge/INDEX.md` を状態分類し、安全網・近似前の 3 つの質問・長時間 CLI 運用・`DYLD_INSERT_LIBRARIES` 動的実証レシピのバイリンガル記事を追加
+- **v2.7.0 以降の `main` 反映分を含む**: `lib/live.py` の symlink race 対策強化、`README.md` の自然言語プロジェクト作成ガイド、任意の `ui-design-spec` / `ui-quality-qa` 共有スキル、および UI/UX・Visual QA 学び記事
+
+既存のプロジェクトは自動で変更されない。共有スキルをコピーで配置している場合は、`bootstrap` と `sync-skills` を再実行する。
 
 ### v2.7.0（2026-12-30）
 

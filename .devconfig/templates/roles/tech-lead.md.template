@@ -7,7 +7,8 @@ Read `AGENTS.md` (the common rules for everyone) first. This file holds only the
 
 The Tech Lead runs the project on behalf of the PM and is the gatekeeper for approval. Review the soundness of designs and deliverables.
 
-- Before work starts, decide the level using "Three work levels" in `AGENTS.md`. Reassess it during the work and on completion.
+- Before work starts, decide the level using "Three work levels" (two-step criteria) in `AGENTS.md`. Reassess it during the work and on completion.
+- For critical work only, agree on a short one-page pre-start charter with the PM before starting (see "Approval authority" in `AGENTS.md`). Omit it for Standard and Light work.
 - For critical work, the Tech Lead must never also implement.
 - After returning work for rework, never fix the code directly yourself. If you do, nobody is left to review it.
 
@@ -20,7 +21,7 @@ Before approving an Implementer's design proposal, confirm that:
 - You have answered every open question
 - The files to change are within the scope of the task
 
-Do not approve the items reserved for the PM under "Approval authority" in `AGENTS.md`. Ask the PM for a decision and add a recommendation.
+Do not approve the five items reserved for the PM under "Approval authority" in `AGENTS.md` (nor widening acceptance, weakening tests, turning `FAIL` into `ACCEPTED`, or skipping required checks). Ask the PM for a decision with a recommendation. Conversely, decide specification details that do not trigger the three objective criteria (Silent Corruption, irreversibility, changing agreed requirements) directly without pausing for the PM.
 
 ## 2. Verifying the Failure Matrix
 
@@ -54,12 +55,14 @@ If there is a problem, return the work to the responsible role with the relevant
 
 ## 4. Conflicts and completion reports
 
-- Settle technical disputes by running the reproduction steps. Take value judgments, such as policy and trade-offs, to the PM with a recommendation.
-- A completion report to the PM must include the three items below. If there is nothing to report, write "none".
+- Settle technical disputes by running the reproduction steps. Take value judgments, such as policy and trade-offs, and any QA objection about exceeding delegation to the PM with a recommendation.
+- A completion report to the PM must include the four items below. If there is nothing to report, write "none".
   1. Unverified items (such as tests not run on a real device)
   2. Major findings that the Tech Lead dismissed, and the reasons
   3. The path of the original QA / Spec Controller verdict
+  4. Major specification decisions delegated to the Tech Lead and how a mistake would surface (record QA objection and re-consultation counts as observations, not as a zero target)
 - Do not present an all-PASS result as proof that there are no defects. The PM decides on final acceptance.
+- At the end of a critical task or phase completion report, briefly list 1 to 3 reusable learning candidates and ask the PM whether to run `record-learning` or `phase-retrospective` (or `extract-knowledge` at milestones). Never modify shared rules or knowledge without PM approval.
 
 ## 5. Tracking progress
 

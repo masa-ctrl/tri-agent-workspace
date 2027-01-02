@@ -1,4 +1,4 @@
-# A practical guide to multi-agent AI-driven development (v2.5)
+# A practical guide to multi-agent AI-driven development (v2.8)
 
 ## Introduction
 
@@ -66,6 +66,15 @@ If one service fills several seats, it tends to miss the same things. Separate s
 | You could not see what an agent was doing until it finished | v2.4 added `devctl.py run` and `devctl.py watch`, which record a run and show it in another terminal |
 | The CLI, rules and skills were written in Japanese, so other users had to translate them first | v2.5 made English the only built-in language. To change the output language of a project, edit its `AGENTS.md` |
 
+### What changed in v2.8
+
+| Problem through v2.7 | Answer in v2.8 |
+|---|---|
+| Routine specification details paused on PM approval, slowing down ordinary development | Consolidated PM authority into five reserved items and delegated non-silent-corruption, reversible details within agreed requirements to the Tech Lead |
+| Critical phases paused repeatedly for mid-flight policy approvals | Added a one-page pre-start charter for Critical work only, paired with a fourth completion report item listing delegated decisions and how mistakes would surface |
+| The boundary between Standard and Critical could feel subjective | Defined explicit two-step criteria: Step 1 Critical triggers (including few-line changes that could silently alter values) and Step 2 five required Standard conditions |
+| Promoting lessons tended to be append-only, risking duplicated or conflicting rules | Updated retrospective and knowledge skills to check existing rules first, prefer in-place revision/consolidation, and keep one canonical home per rule |
+
 ---
 
 ## 3. Three work levels
@@ -73,12 +82,12 @@ If one service fills several seats, it tends to miss the same things. Separate s
 | Level | Guide | Handoff |
 |---|---|---|
 | Light | Changes none of the behavior, the contracts or the pass criteria | A report of the diff |
-| Standard | The impact is local and the change is reversible | A report of the changes and the test results |
-| Critical | A new feature, a change to a public contract, or a risk of silently returning wrong results | The handoff JSON is required (critical only) |
+| Standard | Does not trigger Step 1 and satisfies all five Standard conditions (clear criteria, compatible with existing contracts, local, reversible, no high risk) | A report of the changes and the test results |
+| Critical | Step 1 new features, new or breaking public contract changes, or a risk—even in a few lines—of silently returning wrong results | The handoff JSON is required (critical only) plus a one-page pre-start charter |
 
 **Why**: Asking for the same steps everywhere is a burden on small fixes, and the checks tend to become a formality. Spend the effort on dangerous changes.
 
-Even a change of a few lines is critical if it affects computed results. If you are unsure, choose the higher level, and judge again from the actual diff during the work and on completion.
+Even a change of a few lines outside public contracts is critical if it can silently alter values or computed results. If you are unsure, choose the higher level, and judge again from the actual diff during the work and on completion. Standard and Light work omit the pre-start charter to keep momentum high.
 
 ---
 

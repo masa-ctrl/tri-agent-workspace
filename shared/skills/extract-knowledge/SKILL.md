@@ -43,7 +43,7 @@ Keep only the findings that meet all of these conditions.
 - Useful in another language, framework or field
 - Based on an actual success or failure
 - Makes the next action concrete
-- Does not duplicate an existing rule or skill
+- Checked against existing rules, skills and contract tests (prefer editing, merging or pruning existing text over appending, and state how to resolve any conflict)
 
 Do not put project-specific variable names or product names in a rule. Use them only where the explanation of the evidence needs them.
 Do not write credentials, personal information, customer information or absolute paths of a personal environment.
@@ -70,8 +70,8 @@ What to avoid when agents work together, and which constraints were effective.
 ### Proposal 1: <title>
 - **Evidence**: <what happened, with the paths of the records you used>
 - **Where it goes**: <template, skill or check>
-- **Text to add**:
-  <text that can be pasted as is>
+- **Proposed change (replace, merge or delete)**:
+  <before -> after checked against existing text; if purely additive, add one line explaining why it cannot be merged>
 - **Side effects**: <situations where this rule does not fit>
 ```
 
@@ -80,4 +80,4 @@ What to avoid when agents work together, and which constraints were effective.
 Report the path of the draft and the main points of the proposals to the PM (a human), and ask for a decision on each proposal: approve, revise or reject.
 
 **Do not change `.devconfig/templates/` or `shared/skills/` until the PM approves.**
-After approval, apply only the accepted proposals, move the draft to `shared/knowledge/` and add one line to `INDEX.md`.
+After approval, apply only the accepted proposals. Integrate the rule body into the canonical templates or skills rather than duplicating it, and move the entry to `shared/knowledge/` with a line in `INDEX.md` only when retaining evidence, examples or reusable recipes.
